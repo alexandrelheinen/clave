@@ -49,9 +49,7 @@ def _frame() -> np.ndarray:
     return np.zeros((RENDER[1], RENDER[0], 3), dtype=np.uint8)
 
 
-def _block_mask(
-    row: int, column: int, height: int, width: int
-) -> np.ndarray:
+def _block_mask(row: int, column: int, height: int, width: int) -> np.ndarray:
     mask = np.zeros((RENDER[1], RENDER[0]), dtype=bool)
     mask[row : row + height, column : column + width] = True
     return mask
@@ -71,11 +69,7 @@ def test_ac_det_01_detect_accepts_frame_and_telemetry_only() -> None:
 def test_ac_det_05_learned_detection_modules_import_no_mujoco() -> None:
     """AC-DET-05: learned detection must not import mujoco or render adapter."""
     root = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "clave"
-        / "tracker"
-        / "adapters"
+        Path(__file__).resolve().parents[2] / "src" / "clave" / "tracker" / "adapters"
     )
     forbidden = {"mujoco", "clave.tracker.adapters.render"}
     for name in ("learned_detection.py", "masks.py"):

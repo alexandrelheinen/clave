@@ -443,13 +443,9 @@ def run(
             str(config.require(detection_cfg, "checkpoint", "detection"))
         )
         weights = configured if configured.is_absolute() else root / configured
-        candidate_name = str(
-            detection_cfg.get("candidate", weights.stem)
-        )
+        candidate_name = str(detection_cfg.get("candidate", weights.stem))
         measured = float(
-            config.require(
-                detection_cfg, "measured_forward_pass_seconds", "detection"
-            )
+            config.require(detection_cfg, "measured_forward_pass_seconds", "detection")
         )
         try:
             from clave.validation.gates import GateConfig
@@ -823,9 +819,7 @@ def run(
     if camera_video:
         camera_recorder = _camera_recorder(out, width, height, playback)
         if camera_recorder is not None:
-            camera_insets.append(
-                (detection_camera, detection_rgb[detection_camera])
-            )
+            camera_insets.append((detection_camera, detection_rgb[detection_camera]))
             if video:
                 for spec in detecting:
                     if spec.source_id == detection_camera:

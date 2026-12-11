@@ -14,9 +14,7 @@ class PerceptionLatencyError(ClaveError):
     """A perception candidate is too slow for runtime detection."""
 
 
-def clears_perception_latency(
-    observed_seconds: float, ceiling_seconds: float
-) -> bool:
+def clears_perception_latency(observed_seconds: float, ceiling_seconds: float) -> bool:
     """Return whether a measured forward pass fits the perception budget.
 
     Args:
