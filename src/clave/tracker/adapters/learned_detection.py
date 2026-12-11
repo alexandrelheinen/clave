@@ -171,9 +171,7 @@ def load_segmenter(checkpoint: Path) -> InstanceSegmenter:
 
         named = json.loads(meta.read_text()).get("candidate")
         if named is not None and named != "yolo8n-seg":
-            raise LearnedDetectionError(
-                f"{meta} holds {named!r}, not 'yolo8n-seg'"
-            )
+            raise LearnedDetectionError(f"{meta} holds {named!r}, not 'yolo8n-seg'")
     return SubprocessYoloSegmenter(checkpoint)
 
 
@@ -375,9 +373,7 @@ def _material_evidence(
     )
 
 
-def _resize_mask(
-    mask: Any, height: int, width: int
-) -> NDArray[np.bool_]:
+def _resize_mask(mask: Any, height: int, width: int) -> NDArray[np.bool_]:
     """Resize a model mask tensor to the frame size as a boolean array."""
     import torch
     import torch.nn.functional as functional

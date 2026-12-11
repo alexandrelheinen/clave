@@ -313,9 +313,7 @@ def _write_image(frame: NDArray[np.uint8], path: Path) -> None:
     Image.fromarray(frame).save(path, format="JPEG", quality=95)
 
 
-def _write_label(
-    masks: Sequence[tuple[int, NDArray[np.bool_]]], path: Path
-) -> None:
+def _write_label(masks: Sequence[tuple[int, NDArray[np.bool_]]], path: Path) -> None:
     """Write YOLO-seg polygon lines for one image."""
     lines: list[str] = []
     for class_index, mask in masks:
