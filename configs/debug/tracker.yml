@@ -35,6 +35,11 @@ video:
   # here, against nine seconds of physics and segmentation put together.
   interval_seconds: 0.0333
 
+# Used when `tracking` names association-mlp. The default run leaves
+# `tracking` unset and keeps SimulatorIdentity. The pin is the same file
+# the software-in-the-loop runtime reads (`AC-DATA-11`).
+tracking_checkpoint: configs/checkpoints/association-mlp.yml
+
 # Downstream pose source for selection and planning (AC-GT-07, AC-GT-08).
 # `ground-truth` (default) plans from MuJoCo grasp markers and does not
 # load YOLO-seg. `yolo-seg` plans from tracker beliefs built on YOLO-seg

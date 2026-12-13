@@ -1,0 +1,14 @@
+# Pinned association-mlp checkpoint.
+#
+# The bytes are not in git. `clave train --config
+# configs/training/association_mlp.yml --sync` publishes
+# `runs/association-mlp.pt` and `runs/association-mlp.run.json` to the
+# existing R2 bucket (`AC-DATA-05`). The launch reads this pin, and when
+# the local file is absent it downloads `key` and checks `sha256` before
+# use (`AC-DATA-11`).
+
+checkpoint:
+  candidate: association-mlp
+  key: checkpoints/association-mlp/a1f804d0eb991a10c0f7c12fae00c582d8d6dbdd6053f53c84fd9116017d67a6_b86c72075e3e5327d7b20e927777c77e57466e5f1a8a03a48c5195b583f9a944/association-mlp.pt
+  sha256: 508e5b9e5c0c3097ff4d54751a34078139177d74f03968ebdb1c8ef8cd815755
+  path: runs/association-mlp.pt

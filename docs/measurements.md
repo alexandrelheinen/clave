@@ -750,6 +750,32 @@ tracks from the previous frame are still open is recorded whether or not
 the rules agree (`AC-TRACK-54`). The test split has 6 of those cues,
 validation 7, and train 11. Both rules agreed on every one of them.
 
+The scorer is a binary classifier at the join threshold of 0.5. A pair is
+positive when the cue and the previous-frame track share an `object_id`.
+Precision is true positives over every pair the model scores at or above
+0.5. Recall is true positives over every positive pair. The test split is
+the held-out figure.
+
+| Split | Pairs | Positive | Negative | Precision | Recall |
+| --- | --- | --- | --- | --- | --- |
+| Train | 638 | 581 | 57 | 0.9915 | 1.0000 |
+| Validation | 216 | 188 | 28 | 0.9741 | 1.0000 |
+| Test | 210 | 188 | 22 | 0.9843 | 1.0000 |
+
+Every positive pair on every split cleared 0.5, so recall is 1. The false
+positives are the misses in the agreement table: 3 on test, 5 on
+validation, 5 on train. None of them is a crossing. A crossing miss would
+be two or more open tracks and a join to the wrong one, and that count is
+0, which is the swap column above. None of them is an under-segmentation
+disagreement: those cues agreed with `SimulatorIdentity`. None of them is
+a near-duplicate. A near-duplicate here is a cue whose center is within
+0.10 m of the track it joined, about one object across. Every miss had a
+single open track, the cue belonged to an object that track did not name,
+and the gap was 2.19 m to 2.57 m. The learned score still cleared 0.5.
+
+Training wall time is the five epoch times added, 3.40 s, on the machine
+in the record table. Loss fell from 0.5695 to 0.0804.
+
 The same test rollouts were also replayed through `Tracker`, one tracker
 for the whole rollout, which is the tracker the debug simulation keeps.
 Each visible label is a `GroundTruth` reading. Footprints are propagated
@@ -766,11 +792,34 @@ The software-in-the-loop capture builds a new `Tracker` on every capture.
 A track id from that helper names the objects in that capture. The replay
 above is the debug simulation's tracker.
 
-One forward pass over a single row of 17 features, 5377 parameters, takes
-0.023 ms at the median on the x86_64 machine named with the digests above,
-with a spread of 0.007 ms. Three untimed calls were discarded, then ten
-were timed. The candidate table at the top of this document was measured
-on the Ryzen machine described there, so this timing stays in this section.
+One pair, scored by `score_pair` on that same machine, takes 0.038 ms at
+the median and 0.080 ms at the 99th percentile. Ten untimed calls were
+discarded, then 1000 were timed. The decision budget
+`max_decision_latency_p99_seconds` is 0.45 s. The pair's 99th percentile
+is 0.018 percent of that budget. The candidate table at the top of this
+document was measured on the Ryzen machine described there, so this timing
+stays in this section.
+
+`clave train --config configs/training/association_mlp.yml --sync` is the
+command that publishes the checkpoint (`AC-DATA-05`). It uploads
+`runs/association-mlp.pt` and `runs/association-mlp.run.json`. The object
+key is `checkpoints/association-mlp/a1f804d0eb991a10c0f7c12fae00c582d8d6dbdd6053f53c84fd9116017d67a6_b86c72075e3e5327d7b20e927777c77e57466e5f1a8a03a48c5195b583f9a944/association-mlp.pt`,
+and the run record uses that directory with the name
+`association-mlp.run.json`. The `.pt` file is 25077 bytes and its SHA-256
+is `508e5b9e5c0c3097ff4d54751a34078139177d74f03968ebdb1c8ef8cd815755`.
+Those two values are pinned in
+[configs/checkpoints/association-mlp.yml](../configs/checkpoints/association-mlp.yml).
+The format is a PyTorch pickle. The repository has no ONNX export.
+`runs/` and `*.pt` are gitignored, so the weights are not in the tree.
+This run was not uploaded: the environment had no `R2_BUCKET_NAME`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, or `R2_ENDPOINT_URL`, and no
+D1 variables. With those set, the same command writes the R2 objects and,
+when D1 is configured, a `training_runs` row. A `models` row is written by
+`clave validate --sync` (`AC-DATA-09`), which scores a perception
+checkpoint. It was not run for this associator. The same layout is how a
+perception checkpoint such as `runs/yolo8n-seg.pt` is published. That file
+is gitignored too, and a fresh clone trains it or pulls it. It is not a
+release asset in the repository.
 
 ## The three questions the belt-clearance work left open
 

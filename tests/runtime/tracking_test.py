@@ -24,6 +24,9 @@ def test_runtime_settings_name_a_tracking_checkpoint() -> None:
     """AC-TRACK-28: sitl.yml names the tracking candidate like the others."""
     settings = RuntimeSettings.load(ROOT / "configs" / "runtime" / "sitl.yml")
     assert settings.tracking == "association-mlp"
+    assert settings.tracking_checkpoint == Path(
+        "configs/checkpoints/association-mlp.yml"
+    )
     assert settings.perception
     assert settings.policy
 
