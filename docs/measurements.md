@@ -702,9 +702,10 @@ rate is one-step agreement on the physical state the training pairs use.
 The rollouts come from `clave record-dataset --out datasets/synthetic
 --seed 0`, which reads `configs/data/recording.yml`. That recording is 36
 rollouts of 20 s, one frame every 0.5 s, 320 by 240, 40 frames each, 1440
-frames. Every example's `config_digest` matches
-`configs/world/sorting_line.yml`, and every `arm_joints` vector has six
-entries. Belt speed across the rollouts runs from 0.250 m/s to 0.346 m/s.
+frames, simulated with MuJoCo 3.13.0. Every example's `config_digest`
+matches `configs/world/sorting_line.yml`, and every `arm_joints` vector
+has six entries. Belt speed across the rollouts runs from 0.250 m/s to
+0.346 m/s.
 The split is by rollout: 22 for training (880 frames), 7 for validation
 (280 frames), and 7 for test (280 frames).
 
@@ -712,23 +713,23 @@ Training is `clave train --config configs/training/association_mlp.yml`,
 five epochs, batch size 32, learning rate 0.001, seed 0. The train split
 supplies 581 pairs that share an `object_id` and 57 that do not. Loss is
 binary cross-entropy. The checkpoint kept is epoch 4, where the loss is
-lowest. The join threshold stored with the weights is 0.5, the scorer's
-default.
+lowest, 0.0804. The join threshold stored with the weights is 0.5,
+the scorer's default.
 
 | Record | Value |
 | --- | --- |
 | World `config_digest` | `ae0c7130e809b398a5df98171483cc452382971f4cadbe23c7874900c5e47c26` |
-| Dataset digest | `d0bd4cb34b6f165e574af9758cb981290eb582dc0dd5ecf2a6f5937693d21694` |
+| Dataset digest | `b86c72075e3e5327d7b20e927777c77e57466e5f1a8a03a48c5195b583f9a944` |
 | Training config digest | `a1f804d0eb991a10c0f7c12fae00c582d8d6dbdd6053f53c84fd9116017d67a6` |
-| Environment | CPython 3.12.3, NumPy 2.5.5, torch 2.15.0+cpu, Linux 6.12.115+, x86_64, 4 threads |
+| Environment | CPython 3.12.3, NumPy 2.2.6, torch 2.15.0+cpu, MuJoCo 3.13.0, Linux 6.12.115+, x86_64, 4 threads |
 
 | Epoch | Loss | Seconds |
 | --- | --- | --- |
-| 0 | 0.5695 | 0.640 |
-| 1 | 0.4233 | 0.595 |
-| 2 | 0.2795 | 0.590 |
-| 3 | 0.1539 | 0.589 |
-| 4 | 0.0803 | 0.592 |
+| 0 | 0.5695 | 0.813 |
+| 1 | 0.4233 | 0.614 |
+| 2 | 0.2795 | 0.643 |
+| 3 | 0.1539 | 0.634 |
+| 4 | 0.0804 | 0.695 |
 
 | Split | Cues | Agreements | Rate | Swaps | Under-segmented |
 | --- | --- | --- | --- | --- | --- |
@@ -766,8 +767,8 @@ A track id from that helper names the objects in that capture. The replay
 above is the debug simulation's tracker.
 
 One forward pass over a single row of 17 features, 5377 parameters, takes
-0.022 ms at the median on the x86_64 machine named with the digests above,
-with a spread of 0.002 ms. Three untimed calls were discarded, then ten
+0.023 ms at the median on the x86_64 machine named with the digests above,
+with a spread of 0.007 ms. Three untimed calls were discarded, then ten
 were timed. The candidate table at the top of this document was measured
 on the Ryzen machine described there, so this timing stays in this section.
 
