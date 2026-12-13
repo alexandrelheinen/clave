@@ -1,7 +1,10 @@
 # Learned tracker
 
-Status: open. v1.7.0. Identity in the proposal loop is still the simulator's
-object id, and the runtime still calls `associate()`.
+Status: in progress. v1.7.0. `Stage.TRACKING`, the association-mlp candidate,
+runtime `tracking` config, WasteObject identity in the proposal loop, and
+fail-closed checkpoint loading are on the branch. Re-recording rollouts
+against the current world and publishing a measured identity-recovery
+figure against `SimulatorIdentity` remain before the minor can be tagged.
 
 ## Intent
 
@@ -75,42 +78,46 @@ named.
 framework installed, a tracking candidate shall be described without being
 loaded.
 
-`AC-TRACK-30`: When rollouts are recorded for tracking, their `config_digest`
+### Training
+
+`AC-TRACK-46`: When rollouts are recorded for tracking, their `config_digest`
 shall match the world configuration in the working tree, and a training run
 shall refuse a dataset whose digest does not.
 
-### Training
-
-`AC-TRACK-31`: The system shall build training pairs from consecutive frames of
+`AC-TRACK-47`: The system shall build training pairs from consecutive frames of
 one rollout, using `object_id` as the correspondence label alone.
 
-`AC-TRACK-32`: The system shall present the model with the object footprint, the
+`AC-TRACK-48`: The system shall present the model with the object footprint, the
 pick point, the decoded code where one exists, and the previous track state, and
 shall present it with nothing else.
 
-`AC-TRACK-33`: When a model runs at inference, `object_id` shall not be
+`AC-TRACK-49`: When a model runs at inference, `object_id` shall not be
 reachable from its inputs, proved by a test that asserts the input tensor is
 constructed without it.
 
-`AC-TRACK-34`: The system shall train a tracking candidate from one command, in
+`AC-TRACK-50`: The system shall train a tracking candidate from one command, in
 the same shape every other candidate trains.
 
-`AC-TRACK-35`: The system shall record the tracking run's seed, configuration
+`AC-TRACK-51`: The system shall record the tracking run's seed, configuration
 digest, dataset digest and environment, so a reported figure traces to the world
 that produced it.
 
 ### Behavior
 
-`AC-TRACK-36`: When a rollout is replayed, the tracker shall hold one identity
+`AC-TRACK-52`: When a rollout is replayed, the tracker shall hold one identity
 per object across its frames, and that identity shall be derived from
 observation rather than read from the simulator.
 
-`AC-TRACK-37`: When two objects pass each other, the system shall produce a
-stated outcome, and a test shall assert that outcome rather than assert that no
-failure occurred.
+`AC-TRACK-53`: When two objects pass each other, each observation joins the
+track whose propagated footprint the model scores highest among open tracks,
+or opens a new track when none clears the join threshold. An identity swap
+under that rule is a counted failure in the identity-recovery report, not an
+untested surprise. A test shall assert that stated outcome.
 
-`AC-TRACK-38`: When two objects touch and are segmented as one, the system shall
-produce a stated outcome, and a test shall assert it.
+`AC-TRACK-54`: When two objects touch and are segmented as one, the tracker
+shall open or update a single track for that one observation. The
+identity-recovery report shall record the under-segmentation against ground
+truth. A test shall assert that stated outcome.
 
 `AC-TRACK-39`: When an observation arrives for an object the tracker has not
 seen, the system shall open a new track rather than attach it to the nearest
@@ -138,11 +145,18 @@ ground-truth associator silently.
 ## Traceability
 
 Ids are append-only and never reused. `AC-TRACK-01` through `AC-TRACK-26` were
-spent by the perception record, whose document is in git history; this spec
-continues at `AC-TRACK-27` and spends through `AC-TRACK-29`.
-[motion-estimate.md](motion-estimate.md) continues at `AC-TRACK-30`, sharing
-this prefix because it is the same tracker. Tests name the id they guard in
-a test name or a comment.
+spent by the perception record, whose document is in git history. This spec
+owns `AC-TRACK-27` through `AC-TRACK-29` (platform), `AC-TRACK-39` through
+`AC-TRACK-44` (new-track, retire, and the runtime swap), and `AC-TRACK-46`
+through `AC-TRACK-54` (training and the crossing/merge behavior).
+
+[motion-estimate.md](motion-estimate.md) spent `AC-TRACK-30` through
+`AC-TRACK-38` and `AC-TRACK-45` on the alpha-beta filter and lifecycle. An
+earlier draft of this document reused those numbers for training and
+behavior criteria; those draft labels are not reused. The criteria they
+named now live at `AC-TRACK-46` through `AC-TRACK-54`.
+
+Tests name the id they guard in a test name or a comment.
 
 ## Design notes
 
