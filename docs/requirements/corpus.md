@@ -61,6 +61,11 @@ identity into the model. A policy candidate shall be refused.
 `AC-CORPUS-08`: When `clave validate --sync` finishes, the system shall upload
 the score and insert it into `corpus_evaluations`.
 
+`AC-CORPUS-09`: When a format-2 corpus archive is reloaded through the
+`clave train` loader (`iter_split` / `load_rollout`), the system shall keep
+every camera capture and its instance map after the archive is closed, so
+YOLO-seg training still sees labeled masks.
+
 ## Traceability
 
 | ID | Test(s) |
@@ -69,6 +74,7 @@ the score and insert it into `corpus_evaluations`.
 | `AC-CORPUS-02` | `test_a_corpus_archive_round_trips_cameras_and_pose` |
 | `AC-CORPUS-04` | `test_train_refuses_a_validation_corpus`, `test_a_corpus_from_another_world_is_refused` |
 | `AC-CORPUS-06` | `test_box_overlap_matches_a_perfect_prediction`, `test_a_policy_candidate_is_refused` |
+| `AC-CORPUS-09` | `test_ac_corpus_09_train_loader_keeps_instance_maps` |
 
 `AC-CORPUS-03`, `AC-CORPUS-05` and `AC-CORPUS-08` are the remote publication.
 The local file records they depend on are covered by the archive round trip.

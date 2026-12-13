@@ -78,16 +78,15 @@ reader needs them before any formula:
    simulator's label arrives later, through a separate path.
 
 Which pose reaches the arm depends on `perception_source` in
-`configs/debug/tracker.yml`. `yolo-seg`, the default, is the same choice as
-`ground_truth_tracker: false`: selection and planning consume the poses
-derived from vision ([section 12](#12-the-grasp-pose)). `ground-truth`, and
-the `--gt` and `--perception-source ground-truth` flags, consume poses read
-straight from MuJoCo's physics, and the visual tracker keeps running
-alongside
-([section 12.3](#123-the-alternative-path-the-pose-from-physics)). The two
-keys are one choice. When both are set and they disagree, the run fails. A
-missing YOLO-seg checkpoint fails closed on either source. Ground-truth
-feeding is not a detection fallback.
+`configs/debug/tracker.yml`. `ground-truth`, the default, is the same choice
+as `ground_truth_tracker: true`: selection and planning consume poses read
+straight from MuJoCo's physics
+([section 12.3](#123-the-alternative-path-the-pose-from-physics)), and the
+run does not load YOLO-seg. `yolo-seg`, and
+`--perception-source yolo-seg`, consume poses derived from vision
+([section 12](#12-the-grasp-pose)); a missing checkpoint fails closed.
+The two keys are one choice. When both are set and they disagree, the run
+fails. Ground-truth feeding is not a detection fallback.
 
 ## 2. Frame, clock and propagation
 
