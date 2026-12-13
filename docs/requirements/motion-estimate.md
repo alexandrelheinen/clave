@@ -119,6 +119,16 @@ extent is not positive, rather than build a footprint from it, because a
 detection of no size is not a detection and refusing to build one ended
 the run.
 
+`AC-TRACK-45`: When an active track has been updated by detection, the
+system shall keep it open across two consecutive missed captures at the
+configured capture interval (0.5 s and 1.0 s of unobserved time) while the
+alpha-beta filter coasts the pose, and shall retire it only once unobserved
+time exceeds `lifecycle.retire_after_seconds` (1.5 s). A ground-truth label
+folded without a new detection shall not reset that unobserved clock, and a
+ground-truth-only track that has never received detection shall refresh its
+observation time from each ground-truth position so it is not dropped after
+a single capture interval.
+
 ## Why an unobserved track is dropped rather than carried
 
 A propagation is only as good as how recently it was corrected, and nothing

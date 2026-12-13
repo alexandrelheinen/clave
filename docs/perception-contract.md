@@ -58,7 +58,7 @@ Evidence
 | Variant | Carries | Produced by |
 | --- | --- | --- |
 | `Detection` | oriented footprint box in belt frame, instance mask, estimated height | the wide camera |
-| `Material` | distribution over the 11 taxonomy classes plus reject | the classifier on any imaging sensor |
+| `Material` | distribution over the 11 taxonomy classes plus reject | the classifier on any imaging sensor (role `spectral`; a `detection` camera may emit it, `AC-DET-21`) |
 | `Code` | symbology, decoded digits, quad in belt frame | a barcode camera |
 | `Height` | measured z of the object's upper surface | depth, or stereo across two cameras |
 | `GroundTruth` | the simulator's label | simulation only, and refused in a real deployment |
