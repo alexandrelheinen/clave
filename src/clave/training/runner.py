@@ -439,10 +439,13 @@ def _train_association(
                 )
                 optimizer.zero_grad()
                 logits = model(features).squeeze(-1)
-                loss = torch.nn.functional.binary_cross_entropy_with_logits(
+                # Typed as Any so mypy matches the generic loop: with torch
+                # installed, Tensor.backward is untyped; without it, the
+                # import is Any and an ignore would be unused.
+                loss: Any = torch.nn.functional.binary_cross_entropy_with_logits(
                     logits, targets
                 )
-                loss.backward()  # type: ignore[no-untyped-call]
+                loss.backward()
                 optimizer.step()
                 total_loss += float(loss.item())
                 steps += 1
