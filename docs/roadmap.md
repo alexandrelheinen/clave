@@ -142,7 +142,8 @@ label and never an inference input. The behavior when two objects cross, or
 touch and segment as one, is stated and tested. The runtime consumes
 `WasteObject` and no longer calls `associate()`. The model's identity recovery
 is reported against the ground-truth associator, including when the comparison
-is unflattering.
+is unflattering. The measured comparison is in
+[measurements.md](measurements.md#learned-association).
 
 **v1.8.0 release criteria.** The Robotiq 2F-85 is already vendored and mounted,
 and the object set is already swept against the 85 mm opening. What remains is

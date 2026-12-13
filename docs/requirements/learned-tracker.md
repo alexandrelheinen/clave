@@ -1,10 +1,13 @@
 # Learned tracker
 
-Status: in progress. v1.7.0. `Stage.TRACKING`, the association-mlp candidate,
-runtime `tracking` config, WasteObject identity in the proposal loop, and
-fail-closed checkpoint loading are on the branch. Re-recording rollouts
-against the current world and publishing a measured identity-recovery
-figure against `SimulatorIdentity` remain before the minor can be tagged.
+Status: v1.7.0. `Stage.TRACKING`, the association-mlp candidate, the runtime
+`tracking` checkpoint, WasteObject identity in the proposal loop, and
+fail-closed checkpoint loading are in place. Identity recovery against
+`SimulatorIdentity` is published in
+[measurements.md](../measurements.md#learned-association). The
+software-in-the-loop capture builds a new tracker on every capture, and
+a track id from that helper names the objects in that capture. Cutting
+the v1.7.0 tag remains.
 
 ## Intent
 
@@ -50,11 +53,11 @@ end effector. The object set, which is settled.
   `perception-record`, the runtime, the safety layer or the publisher changes,
   which is the property `docs/perception-contract.md` promises in its change
   table.
-- **Training data matches the world it will run in.** The rollouts under
-  `datasets/synthetic` carry a `config_digest` that no longer matches
-  `configs/world/sorting_line.yml`, and their `arm_joints` has four entries
-  rather than the `UR10e`'s six, so they were recorded against the previous
-  manipulator and cannot be trained on as they stand.
+- **Training data matches the world it will run in.** A rollout carries the
+  `config_digest` of `configs/world/sorting_line.yml`, and training refuses
+  a dataset whose digest differs (`AC-TRACK-46`). A recording whose
+  `arm_joints` length is not the `UR10e`'s six describes another
+  manipulator.
 - **The registry stays readable without the heavy libraries.** A tracking
   candidate is described without being loaded, the same as every other, because
   the quality gate does not install PyTorch.
@@ -176,14 +179,14 @@ Matching on raw position would therefore be matching on a gap larger than the
 object, which is why the propagated footprint rather than the observed one is
 what the model compares.
 
-**Why the data has to be re-recorded first.** `datasets/synthetic` holds 982
-frames across 36 rollouts with per-frame `object_id`, `position`, `bbox` and
-capture time, which is exactly the supervision this needs, so no recorder change
-is required. But its `config_digest` is `9fd32bba` against the working tree's
-`f43162ff`, and its `arm_joints` has four entries where the `UR10e` has six.
-Those rollouts describe the previous manipulator's world. Re-recording is a
-command rather than a code change, and `AC-TRACK-30` makes the mismatch fail
-loudly instead of training quietly on the wrong world.
+**Why the digest has to match.** A rollout already carries per-frame
+`object_id`, position, box, and capture time, which is the supervision this
+tracker trains on. It is usable when its `config_digest` is the digest of
+`configs/world/sorting_line.yml`. Training refuses any other world
+(`AC-TRACK-46`), including one recorded on the previous manipulator, whose
+`arm_joints` vector has four entries. The identity-recovery figure for a
+recording that passed that check is in
+[measurements.md](../measurements.md#learned-association).
 
 **What "a stated outcome" means for crossing and merging.**
 `docs/perception-contract.md` names two objects segmented as one as a failure it
