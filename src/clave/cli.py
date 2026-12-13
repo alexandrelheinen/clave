@@ -1036,7 +1036,21 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "feed downstream selection and planning from ground-truth MuJoCo "
-            "physics state instead of tracker estimates"
+            "physics state instead of YOLO-seg tracker beliefs. The same "
+            "choice as --perception-source ground-truth. Detection stays on "
+            "YOLO-seg; a missing checkpoint fails and does not fall back to "
+            "MuJoCo masks"
+        ),
+    )
+    sim.add_argument(
+        "--perception-source",
+        choices=("yolo-seg", "ground-truth"),
+        default=None,
+        help=(
+            "downstream pose source. yolo-seg (default) plans from tracker "
+            "beliefs built on YOLO-seg detections. ground-truth plans from "
+            "MuJoCo markers and is the same choice as --gt. The two flags "
+            "may not contradict. A missing YOLO checkpoint fails the run"
         ),
     )
     sim.add_argument(
@@ -1237,7 +1251,7 @@ def _debug_tracker(root: Path, args: Any) -> int:
         "out=%s, video=%s, camera_video=%s, frames=%s, telemetry=%s, "
         "telemetry_rate=%.3f, "
         "trajectory_seconds=%.3f, window=%s, view=%s, ground_truth_tracker=%s, "
-        "progress=%s, render_mode=%s, routing=%s, feed=%s",
+        "perception_source=%s, progress=%s, render_mode=%s, routing=%s, feed=%s",
         args.seconds,
         args.seed,
         args.out,
@@ -1250,6 +1264,7 @@ def _debug_tracker(root: Path, args: Any) -> int:
         not args.no_window,
         args.view,
         args.ground_truth_tracker,
+        args.perception_source,
         not args.no_progress,
         render_mode,
         args.routing,
@@ -1275,6 +1290,7 @@ def _debug_tracker(root: Path, args: Any) -> int:
         telemetry_rate=args.telemetry_rate,
         trajectory_seconds=args.trajectory_seconds,
         ground_truth_tracker=args.ground_truth_tracker,
+        perception_source=args.perception_source,
         belt_speed=args.belt_speed,
         progress=not args.no_progress,
         render_mode=render_mode,

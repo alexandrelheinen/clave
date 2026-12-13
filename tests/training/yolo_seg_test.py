@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from clave.data.examples import CameraCapture, Example, ObjectLabel, Origin
@@ -48,7 +50,7 @@ def test_ac_det_12_instance_masks_come_from_corpus_without_simulator() -> None:
     assert int(mask.sum()) == 12 * 16
 
 
-def test_ac_det_12_export_writes_yolo_dataset(tmp_path) -> None:
+def test_ac_det_12_export_writes_yolo_dataset(tmp_path: Path) -> None:
     """AC-DET-12: export builds images/labels/data.yaml from corpus examples."""
     data_yaml = export_dataset((_example_with_map(),), tmp_path / "yolo")
     assert data_yaml.is_file()

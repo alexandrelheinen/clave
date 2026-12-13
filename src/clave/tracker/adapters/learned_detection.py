@@ -386,7 +386,10 @@ def _resize_mask(mask: Any, height: int, width: int) -> NDArray[np.bool_]:
         tensor = functional.interpolate(
             tensor, size=(height, width), mode="bilinear", align_corners=False
         )
-    return tensor.squeeze().cpu().numpy() > 0.5
+    # Ultralytics and torch ship no stubs here, so the tensor is Any until
+    # it is forced into a numeric array.
+    values = np.asarray(tensor.squeeze().cpu().numpy(), dtype=np.float32)
+    return values > 0.5
 
 
 def evidence_carries_simulator_identity(readings: Sequence[Evidence]) -> bool:

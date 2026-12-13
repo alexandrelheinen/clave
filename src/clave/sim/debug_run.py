@@ -10,18 +10,19 @@ on it. The markers are scene geometry rather than paint on a frame, so MuJoCo
 shades and occludes them like any other solid, and nothing touches the image
 after the renderer is finished with it.
 
-The sensing cameras and the watching camera never mix. The tracker segments
-every camera carrying the detection role, because those are the sensors the
-line actually has, and it is handed nothing else. The human watches a view
-named in `configs/debug/tracker.yml`, because a grasp pose seen from
-straight above has no approach to read. That file carries two views and the
-run takes one by name: one camera cannot both read a 60 mm jaw and hold the
-park pose in frame.
+The sensing cameras and the watching camera never mix. The tracker reads
+every camera carrying the detection role as a colour frame plus telemetry
+and runs YOLO-seg, because those are the sensors the line actually has, and
+it is handed nothing else. The human watches a view named in
+`configs/debug/tracker.yml`, because a grasp pose seen from straight above
+has no approach to read. That file carries two views and the run takes one
+by name: one camera cannot both read a 60 mm jaw and hold the park pose in
+frame.
 
 `--camera-video` writes a second file of the primary detection camera, with a
-box on each object a segmentation of that same frame covered. That render
-stays off unless it is asked for (`AC-CAM-01`). With `--video` as well, the
-free-camera file carries every detection camera along its bottom edge, boxes
+box on each YOLO-seg instance on that same colour frame. That render stays
+off unless it is asked for (`AC-CAM-01`). With `--video` as well, the
+free-camera file carries every detection camera along its right edge, boxes
 included (`AC-CAM-04`).
 
 **The report separates active motion from grasping.** An arm can reach the pose it
@@ -91,6 +92,12 @@ from clave.sim.overlay import (
     _write_beliefs,
     inset_frame_size,
     paste_camera_insets,
+)
+from clave.sim.perception_source import (
+    GROUND_TRUTH,
+    PerceptionSourceError,
+    configured,
+    resolve_perception_source,
 )
 from clave.sim.pick_log import PickLog
 from clave.sim.report import (
@@ -288,6 +295,7 @@ def run(
     telemetry_rate: float = 100.0,
     trajectory_seconds: float = 2.0,
     ground_truth_tracker: bool | None = None,
+    perception_source: str | None = None,
     belt_speed: float | None = None,
     progress: bool = True,
     render_mode: str = "lite",
@@ -327,7 +335,13 @@ def run(
         trajectory_seconds: Future portion of the active plan to draw.
         ground_truth_tracker: Feed downstream selection and planning from
             MuJoCo ground-truth physics instead of tracker estimates, or None
-            to read the debug configuration.
+            to read the debug configuration. The same choice as
+            `perception_source`. When both are set and they disagree, the
+            run fails.
+        perception_source: `yolo-seg` or `ground-truth`, or None to read the
+            debug configuration. `yolo-seg` plans from tracker beliefs.
+            `ground-truth` plans from MuJoCo markers. Detection stays on
+            YOLO-seg either way (`AC-GT-07`).
         detection_checkpoint: YOLO-seg weights path. None reads
             `detection.checkpoint` from the debug configuration (issue #117).
         segmenter: Injected instance segmenter for tests. When None, weights
@@ -352,8 +366,9 @@ def run(
         The report.
 
     Raises:
-        DebugRunError: If the world declares no detection camera, or if the
-            detection checkpoint is absent when no segmenter was injected.
+        DebugRunError: If the world declares no detection camera, if
+            `perception_source` and `ground_truth_tracker` disagree, or if
+            the detection checkpoint is absent when no segmenter was injected.
     """
     write_frames = bool(window or video) if frames is None else frames
     os.environ.setdefault("MUJOCO_GL", "osmesa")
@@ -425,11 +440,16 @@ def run(
     control = ControlSettings.load(config.load(control_path))
     debug = config.load(debug_path)
     view = _view(debug, view_name)
-    use_ground_truth = (
-        ground_truth_tracker
-        if ground_truth_tracker is not None
-        else bool(debug.get("ground_truth_tracker", False))
-    )
+    try:
+        perception = resolve_perception_source(
+            configured(debug, "perception_source"),
+            configured(debug, "ground_truth_tracker"),
+            cli_source=perception_source,
+            cli_ground_truth=ground_truth_tracker,
+        )
+    except PerceptionSourceError as error:
+        raise DebugRunError(str(error)) from error
+    use_ground_truth = perception == GROUND_TRUTH
     detector = segmenter
     if detector is None:
         detection_cfg = debug.get("detection")
@@ -439,10 +459,10 @@ def run(
                 "(issue #117); train with "
                 "`clave train --config configs/training/yolo8n_seg.yml`"
             )
-        configured = detection_checkpoint or Path(
+        weights_path = detection_checkpoint or Path(
             str(config.require(detection_cfg, "checkpoint", "detection"))
         )
-        weights = configured if configured.is_absolute() else root / configured
+        weights = weights_path if weights_path.is_absolute() else root / weights_path
         candidate_name = str(detection_cfg.get("candidate", weights.stem))
         measured = float(
             config.require(detection_cfg, "measured_forward_pass_seconds", "detection")
@@ -615,6 +635,7 @@ def run(
                     "frames": write_frames,
                     "telemetry_rate": telemetry_rate,
                     "trajectory_seconds": trajectory_seconds,
+                    "perception_source": perception,
                     "ground_truth_tracker": use_ground_truth,
                     "belt_speed_override": belt_speed,
                     "window": window,
