@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from clave.tracker.adapters.detection import detections_from_masks, oriented_extent
 from clave.tracker.adapters.learned_detection import (
@@ -25,7 +26,7 @@ from clave.tracker.adapters.learned_detection import (
 )
 from clave.tracker.adapters.masks import pixel_mask_from_array
 from clave.tracker.belt_frame import NadirOptics
-from clave.tracker.evidence import Detection, Material, Role
+from clave.tracker.evidence import Detection, Evidence, GroundTruth, Material, Role
 
 WIDE = NadirOptics(camera_height=1.942, fovy=math.radians(55.65))
 CAMERA = np.asarray((-1.0, 0.0, 1.942), dtype=np.float64)
@@ -45,11 +46,11 @@ def _telemetry() -> DetectionTelemetry:
     )
 
 
-def _frame() -> np.ndarray:
+def _frame() -> NDArray[np.uint8]:
     return np.zeros((RENDER[1], RENDER[0], 3), dtype=np.uint8)
 
 
-def _block_mask(row: int, column: int, height: int, width: int) -> np.ndarray:
+def _block_mask(row: int, column: int, height: int, width: int) -> NDArray[np.bool_]:
     mask = np.zeros((RENDER[1], RENDER[0]), dtype=bool)
     mask[row : row + height, column : column + width] = True
     return mask
@@ -199,6 +200,40 @@ def test_ac_det_04_missing_checkpoint_fails_closed() -> None:
         missing.unlink()
     with pytest.raises(LearnedDetectionError, match="yolo8n_seg"):
         load_segmenter(missing)
+
+
+def test_ac_det_04_foreign_candidate_meta_fails_closed(tmp_path: Path) -> None:
+    """AC-DET-04: weights whose meta names another candidate are refused."""
+    weights = tmp_path / "yolo8n-seg.pt"
+    weights.write_bytes(b"not a model")
+    (tmp_path / "yolo8n-seg.meta.json").write_text('{"candidate": "other"}')
+    with pytest.raises(LearnedDetectionError, match="not 'yolo8n-seg'"):
+        load_segmenter(weights)
+
+
+def test_ac_det_01_frame_must_match_telemetry() -> None:
+    """AC-DET-01: a frame that is not HxWx3, or the wrong size, is refused."""
+    model = StubSegmenter(())
+    with pytest.raises(LearnedDetectionError, match="HxWx3"):
+        detect(np.zeros((4, 4), dtype=np.uint8), _telemetry(), model)
+    with pytest.raises(LearnedDetectionError, match="telemetry.render"):
+        detect(np.zeros((4, 4, 3), dtype=np.uint8), _telemetry(), model)
+
+
+def test_ac_det_08_ground_truth_payload_counts_as_identity() -> None:
+    """AC-DET-08: a payload that carries an object id is an identity leak."""
+    reading = Evidence(
+        source_id="simulator",
+        role=Role.GROUND_TRUTH,
+        observed_at_nanos=0,
+        confidence=1.0,
+        payload=GroundTruth(
+            object_id=3,
+            material_class="M-01",
+            position=np.zeros(3),
+        ),
+    )
+    assert evidence_carries_simulator_identity((reading,))
 
 
 def test_ac_det_17_offline_frame_needs_no_simulator() -> None:

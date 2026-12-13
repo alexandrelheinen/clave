@@ -1,10 +1,11 @@
-"""Ground-truth tracker tests, guarding AC-GT-01 through AC-GT-05.
+"""Ground-truth tracker tests, guarding AC-GT-01 through AC-GT-07.
 
 AC-GT-01: Configuration and CLI flag --ground-truth-tracker.
 AC-GT-02: GraspMarker derivation directly from MuJoCo physics state.
 AC-GT-03: Concurrent tracker observation and settling during ground-truth mode.
 AC-GT-04: Selector and TaskMachine pick planning from ground-truth markers.
 AC-GT-05: Scene visualization displaying ground-truth markers.
+AC-GT-07: Named perception_source, yolo-seg or ground-truth, with no fallback.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from clave.cli import _build_parser
 from clave.control.selection import Selector
@@ -120,6 +122,27 @@ def test_ground_truth_tracker_config_and_cli_ac_gt_01() -> None:
 
     args_gtt = parser.parse_args(["sim", "--gt-tracker"])
     assert args_gtt.ground_truth_tracker is True
+
+
+def test_ac_gt_07_config_and_cli_name_the_perception_source() -> None:
+    """AC-GT-07: the debug file and clave sim name yolo-seg or ground-truth."""
+    cfg = load(TRACKER_CONFIG)
+    assert cfg["perception_source"] == "yolo-seg"
+    assert cfg["ground_truth_tracker"] is False
+
+    parser = _build_parser()
+    absent = parser.parse_args(["sim"])
+    assert absent.perception_source is None
+
+    yolo = parser.parse_args(["sim", "--perception-source", "yolo-seg"])
+    assert yolo.perception_source == "yolo-seg"
+    assert yolo.ground_truth_tracker is None
+
+    truth = parser.parse_args(["sim", "--perception-source", "ground-truth"])
+    assert truth.perception_source == "ground-truth"
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["sim", "--perception-source", "mujoco"])
 
 
 def test_ground_truth_markers_derivation_ac_gt_02() -> None:
