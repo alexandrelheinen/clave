@@ -186,6 +186,23 @@ when the candidate predicts boxes.
 `AC-DATA-10`: When `clave validate --sync` is given `--name`, the system shall
 store that label. When the flag is absent, the name shall be the architecture.
 
+`AC-DATA-11`: When the checkpoint file named by a pinned model configuration
+is present and its SHA-256 equals the digest in that configuration, the
+system shall use the file and shall not contact remote storage.
+
+`AC-DATA-12`: When that file is absent, the system shall download the object
+at the key in the configuration, verify the SHA-256 of those bytes against
+the pinned digest before writing them, and cache them at the configured path.
+
+`AC-DATA-13`: When that file is absent and the R2 credentials are missing, or
+the download fails, or the downloaded bytes do not match the pinned digest,
+the system shall fail naming the missing keys or the object key, and shall
+not load the checkpoint.
+
+`AC-DATA-14`: When the local file is present and its SHA-256 does not match
+the pinned digest, the system shall fail naming the path and shall not load
+the file or replace it.
+
 A perception corpus adds `campaigns`, `dataset_files` and `corpus_evaluations`,
 and two columns on `datasets`. That index is specified in
 [corpus.md](corpus.md), which is the command that fills it. This document's

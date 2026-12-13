@@ -291,6 +291,18 @@ def _resolve_associator(root: Path, debug: dict[str, Any]) -> Any:
         return SimulatorIdentity()
     from clave.tracker.learned_association import AssociationError, load_associator
 
+    pin_ref = debug.get("tracking_checkpoint")
+    if pin_ref not in (None, ""):
+        from clave.storage.checkpoint import prepare_tracking_checkpoint
+
+        path = prepare_tracking_checkpoint(root, Path(str(pin_ref)))
+        if path is None:
+            raise DebugRunError(f"tracking checkpoint {pin_ref} did not resolve")
+        try:
+            return load_associator(path)
+        except AssociationError as error:
+            raise DebugRunError(str(error)) from error
+
     checkpoints = Path(str(debug.get("tracking_checkpoints", "runs")))
     if not checkpoints.is_absolute():
         checkpoints = root / checkpoints

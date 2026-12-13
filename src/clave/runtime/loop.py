@@ -98,6 +98,9 @@ class RuntimeSettings:
             carried into every published message so a consumer knows what the
             numbers mean.
         routing: The operator's channel policy.
+        tracking_checkpoint: Pin file for the tracking weights, relative to
+            the repository root. None leaves the launch on whatever file is
+            already in `checkpoints`.
     """
 
     perception: str
@@ -113,6 +116,7 @@ class RuntimeSettings:
     association_radius: float
     belt_frame: str
     routing: RoutingPolicy
+    tracking_checkpoint: Path | None = None
 
     @classmethod
     def load(cls, path: Path) -> RuntimeSettings:
@@ -139,6 +143,8 @@ class RuntimeSettings:
                 )
         tracking_raw = runtime.get("tracking")
         tracking = None if tracking_raw in (None, "") else str(tracking_raw)
+        pin_raw = runtime.get("tracking_checkpoint")
+        tracking_checkpoint = None if pin_raw in (None, "") else Path(str(pin_raw))
         settings = cls(
             perception=str(_require(runtime, "perception", "runtime")),
             policy=str(_require(runtime, "policy", "runtime")),
@@ -156,6 +162,7 @@ class RuntimeSettings:
                 _require(runtime, "association_radius", "runtime")
             ),
             belt_frame=str(_require(runtime, "belt_frame", "runtime")),
+            tracking_checkpoint=tracking_checkpoint,
             routing=RoutingPolicy(
                 channels={str(key): int(value) for key, value in channels.items()},
                 reject_channel=int(_require(routing, "reject_channel", "routing")),

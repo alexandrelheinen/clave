@@ -140,6 +140,11 @@ def build_predictor(
 
     if configuration.predictor == "scripted":
         return ScriptedPredictor()
+    from clave.storage.checkpoint import prepare_tracking_checkpoint
+
+    tracking_path = None
+    if settings.tracking is not None:
+        tracking_path = prepare_tracking_checkpoint(root, settings.tracking_checkpoint)
     return CheckpointPredictor(
         checkpoints=root / settings.checkpoints,
         perception=configuration.perception or "",
@@ -147,6 +152,7 @@ def build_predictor(
         presence_floor=settings.presence_floor,
         association_radius=settings.association_radius,
         tracking=settings.tracking,
+        tracking_path=tracking_path,
     )
 
 

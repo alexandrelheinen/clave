@@ -17,6 +17,10 @@ runtime:
   perception: resnet50-baseline
   policy: behavior-cloning-baseline
   tracking: association-mlp
+  # Key and SHA-256 of the weights `clave train --sync` publishes.
+  # Absent locally, the launch downloads this object and checks the digest
+  # before loading it (`AC-DATA-11`).
+  tracking_checkpoint: configs/checkpoints/association-mlp.yml
   checkpoints: runs
   seconds: 20.0
   capture_interval_seconds: 0.5

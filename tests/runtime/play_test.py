@@ -40,6 +40,47 @@ def test_a_scripted_scenario_builds_the_teacher(tmp_path: Path) -> None:
     assert isinstance(predictor_for(scenario, settings, ROOT), ScriptedPredictor)
 
 
+def test_a_checkpoint_scenario_prepares_the_pinned_tracker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SITL asks for the pin before it constructs the predictor."""
+    seen: dict[str, object] = {}
+
+    def fake_prepare(root: Path, pin: Path | None) -> Path:
+        del root
+        seen["pin"] = pin
+        return tmp_path / "association-mlp.pt"
+
+    class _FakePredictor:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            del args
+            seen["tracking_path"] = kwargs.get("tracking_path")
+
+    monkeypatch.setattr(
+        "clave.storage.checkpoint.prepare_tracking_checkpoint",
+        fake_prepare,
+    )
+    monkeypatch.setattr(
+        "clave.runtime.play.CheckpointPredictor",
+        _FakePredictor,
+    )
+    scenario = Scenario(
+        name="checkpoints",
+        description="trained",
+        predictor="checkpoints",
+        perception="resnet50-baseline",
+        policy="behavior-cloning-baseline",
+        seed=0,
+        seconds=1.0,
+        publish_to_ros=False,
+        video=None,
+    )
+    settings = RuntimeSettings.load(RUNTIME)
+    predictor_for(scenario, settings, ROOT)
+    assert seen["pin"] == Path("configs/checkpoints/association-mlp.yml")
+    assert seen["tracking_path"] == tmp_path / "association-mlp.pt"
+
+
 def test_the_summary_reports_what_the_scenario_did(tmp_path: Path) -> None:
     """Decisions published and what the safety layer overrode."""
     scenario = Scenario.load(DEMOS / "sorting_line.yml", tmp_path)

@@ -203,6 +203,7 @@ class CheckpointPredictor:
         presence_floor: float,
         association_radius: float,
         tracking: str | None = None,
+        tracking_path: Path | None = None,
     ):
         """Load perception, policy, and optionally the tracking checkpoint.
 
@@ -213,6 +214,9 @@ class CheckpointPredictor:
             presence_floor: Probability below which the classifier abstains.
             association_radius: How far a legacy label match may reach.
             tracking: Registry name of the tracking candidate, or None.
+            tracking_path: A checkpoint already checked against its pin.
+                When set, this file is loaded instead of searching
+                `checkpoints` for `{tracking}.best.pt`.
 
         Raises:
             InferenceError: If a checkpoint is absent or holds another
@@ -233,9 +237,12 @@ class CheckpointPredictor:
                 load_associator,
             )
 
-            best = checkpoints / f"{tracking}.best.pt"
-            latest = checkpoints / f"{tracking}.pt"
-            path = best if best.is_file() else latest
+            if tracking_path is not None:
+                path = tracking_path
+            else:
+                best = checkpoints / f"{tracking}.best.pt"
+                latest = checkpoints / f"{tracking}.pt"
+                path = best if best.is_file() else latest
             try:
                 associator = load_associator(path)
             except AssociationError as error:
