@@ -226,6 +226,7 @@ class CheckpointPredictor:
         self._waste_objects: tuple[WasteObject, ...] = ()
         # Fail closed on a missing tracking checkpoint before loading the
         # heavier perception and policy weights (`AC-TRACK-44`).
+        associator: Any = None
         if tracking is not None:
             from clave.tracker.learned_association import (
                 AssociationError,
@@ -236,11 +237,10 @@ class CheckpointPredictor:
             latest = checkpoints / f"{tracking}.pt"
             path = best if best.is_file() else latest
             try:
-                self._associator = load_associator(path)
+                associator = load_associator(path)
             except AssociationError as error:
                 raise InferenceError(str(error)) from error
-        else:
-            self._associator = None
+        self._associator = associator
         self._perception = _load(checkpoints, perception)
         self._policy = _load(checkpoints, policy)
 
@@ -249,9 +249,7 @@ class CheckpointPredictor:
         """The name recorded in the run report."""
         if self._tracking_name is None:
             return f"{self._perception_name} + {self._policy_name}"
-        return (
-            f"{self._perception_name} + {self._policy_name} + {self._tracking_name}"
-        )
+        return f"{self._perception_name} + {self._policy_name} + {self._tracking_name}"
 
     @property
     def associator(self) -> Any:

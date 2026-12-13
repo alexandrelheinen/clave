@@ -96,9 +96,7 @@ def test_train_association_refuses_world_digest_mismatch(
         window_exit=1.0,
         act_chunk_size=10,
     )
-    monkeypatch.setattr(
-        "clave.corpus.artifacts.digest_of", lambda path: "f" * 64
-    )
+    monkeypatch.setattr("clave.corpus.artifacts.digest_of", lambda path: "f" * 64)
     with pytest.raises(DatasetError, match="recorded against world"):
         _train_association(
             config,

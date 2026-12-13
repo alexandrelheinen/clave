@@ -53,11 +53,13 @@ def pair_features(
     """
     at = cue.observed_at_nanos if observed_at_nanos is None else observed_at_nanos
     cue_foot = cue.footprint
+    cue_geom: NDArray[np.float64]
     if cue_foot is None:
         cue_geom = np.zeros(5, dtype=np.float64)
     else:
         cue_geom = _geometry(cue_foot)
     track_geom = _geometry(track.footprint)
+    delta: NDArray[np.float64]
     if cue_foot is None:
         delta = np.zeros(3, dtype=np.float64)
     else:
@@ -66,8 +68,12 @@ def pair_features(
             (float(offset[0]), float(offset[1]), float(np.linalg.norm(offset))),
             dtype=np.float64,
         )
+    pick: NDArray[np.float64]
+    dt = max(0.0, (at - track.last_updated_nanos) / 1_000_000_000.0)
     if cue.pick_point is None:
-        pick = np.zeros(3, dtype=np.float64)
+        # Fold elapsed seconds into the unused pick-relative slot so latency
+        # still informs the score without growing FEATURE_DIM.
+        pick = np.asarray((0.0, dt, 0.0), dtype=np.float64)
     else:
         relative = cue.pick_point[:2] - track.footprint.center[:2]
         pick = np.asarray(
@@ -76,15 +82,6 @@ def pair_features(
     code_match = 0.0
     if cue.digits is not None and cue.digits in track.digits:
         code_match = 1.0
-    dt = max(0.0, (at - track.last_updated_nanos) / 1_000_000_000.0)
-    # dt replaces the last pick relative slot when no pick is set? No: keep
-    # pick as three slots and fold dt into the code channel's neighbor by
-    # appending after code. FEATURE_DIM is 17 = 5+5+3+3+1; fold dt into
-    # delta by extending? Current budget is full. Replace unused pick
-    # relative with dt when has_pick is zero so latency still informs the
-    # score without growing the vector.
-    if cue.pick_point is None:
-        pick = np.asarray((0.0, dt, 0.0), dtype=np.float64)
     return np.concatenate(
         (cue_geom, track_geom, delta, pick, np.asarray((code_match,), dtype=np.float64))
     )

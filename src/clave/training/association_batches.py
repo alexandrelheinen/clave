@@ -45,9 +45,11 @@ def _pairs(examples: Any) -> tuple[Any, ...]:
     if not sequence:
         return ()
     if isinstance(sequence[0], Rollout):
-        return pairs_from_rollouts(sequence)  # type: ignore[arg-type]
+        rollouts = tuple(item for item in sequence if isinstance(item, Rollout))
+        return pairs_from_rollouts(rollouts)
     if isinstance(sequence[0], Example):
-        return pairs_from_rollout(sequence)  # type: ignore[arg-type]
+        examples = tuple(item for item in sequence if isinstance(item, Example))
+        return pairs_from_rollout(examples)
     raise TypeError(
         f"association batches expect Example or Rollout rows, got {type(sequence[0])}"
     )

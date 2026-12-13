@@ -442,7 +442,7 @@ def _train_association(
                 loss = torch.nn.functional.binary_cross_entropy_with_logits(
                     logits, targets
                 )
-                loss.backward()
+                loss.backward()  # type: ignore[no-untyped-call]
                 optimizer.step()
                 total_loss += float(loss.item())
                 steps += 1
