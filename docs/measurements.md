@@ -686,8 +686,90 @@ geometry, not the layer being strict.
 ## Training signal
 
 The trained models saw 240 frames. That supports a claim about cost and about
-whether the mechanism runs. It supports no claim about accuracy, and none is
-made anywhere in this repository.
+whether the mechanism runs. It supports no claim about accuracy for those
+models. Association is measured in the next section.
+
+## Learned association
+
+`association-mlp` decides which observation joins which track. Identity
+recovery is how often that decision matches `SimulatorIdentity`: both name
+the same open track, or both open a new one. `compare_associators` builds
+the open tracks from the previous frame's visible labels and sets each
+`track_id` to that label's `object_id`. The cue the model scores carries
+no `object_id`. The following cue starts from the labels again, so the
+rate is one-step agreement on the physical state the training pairs use.
+
+The rollouts come from `clave record-dataset --out datasets/synthetic
+--seed 0`, which reads `configs/data/recording.yml`. That recording is 36
+rollouts of 20 s, one frame every 0.5 s, 320 by 240, 40 frames each, 1440
+frames. Every example's `config_digest` matches
+`configs/world/sorting_line.yml`, and every `arm_joints` vector has six
+entries. Belt speed across the rollouts runs from 0.250 m/s to 0.346 m/s.
+The split is by rollout: 22 for training (880 frames), 7 for validation
+(280 frames), and 7 for test (280 frames).
+
+Training is `clave train --config configs/training/association_mlp.yml`,
+five epochs, batch size 32, learning rate 0.001, seed 0. The train split
+supplies 581 pairs that share an `object_id` and 57 that do not. Loss is
+binary cross-entropy. The checkpoint kept is epoch 4, where the loss is
+lowest. The join threshold stored with the weights is 0.5, the scorer's
+default.
+
+| Record | Value |
+| --- | --- |
+| World `config_digest` | `ae0c7130e809b398a5df98171483cc452382971f4cadbe23c7874900c5e47c26` |
+| Dataset digest | `d0bd4cb34b6f165e574af9758cb981290eb582dc0dd5ecf2a6f5937693d21694` |
+| Training config digest | `a1f804d0eb991a10c0f7c12fae00c582d8d6dbdd6053f53c84fd9116017d67a6` |
+| Environment | CPython 3.12.3, NumPy 2.5.5, torch 2.15.0+cpu, Linux 6.12.115+, x86_64, 4 threads |
+
+| Epoch | Loss | Seconds |
+| --- | --- | --- |
+| 0 | 0.5695 | 0.640 |
+| 1 | 0.4233 | 0.595 |
+| 2 | 0.2795 | 0.590 |
+| 3 | 0.1539 | 0.589 |
+| 4 | 0.0803 | 0.592 |
+
+| Split | Cues | Agreements | Rate | Swaps | Under-segmented |
+| --- | --- | --- | --- | --- | --- |
+| Train | 675 | 672 | 0.9956 | 0 | 11 |
+| Validation | 221 | 218 | 0.9864 | 0 | 7 |
+| Test | 218 | 215 | 0.9862 | 0 | 6 |
+
+The held-out figure is the test row: 215 agreements in 218 cues. Three
+cues on that split, and three on each of the other two, are the misses. One
+track was open, the cue belonged to an object that track did not name,
+`SimulatorIdentity` opened a new track, and the learned score cleared 0.5
+and joined the open track. The swap count, which `AC-TRACK-53` increments
+when the learned rule joins a different track while two or more are open,
+is 0 on every split.
+
+Under-segmentation is a separate count. A cue that arrives alone while two
+tracks from the previous frame are still open is recorded whether or not
+the rules agree (`AC-TRACK-54`). The test split has 6 of those cues,
+validation 7, and train 11. Both rules agreed on every one of them.
+
+The same test rollouts were also replayed through `Tracker`, one tracker
+for the whole rollout, which is the tracker the debug simulation keeps.
+Each visible label is a `GroundTruth` reading. Footprints are propagated
+at that rollout's belt speed, and a reading with no measured extent uses
+`arm.max_grasp_width`, 0.085 m. On those 218 observations
+`SimulatorIdentity` continued an object's own track 188 times and opened
+a track 30 times. `association-mlp` continued the object's own track 188
+times, opened a track 28 times, and joined another object's track twice.
+That is 216 of 218 observations, rate 0.9908. The two joins put four
+objects onto two shared tracks, so 26 of the 30 objects kept a private
+track. Every object kept a single track id across its own observations.
+
+The software-in-the-loop capture builds a new `Tracker` on every capture.
+A track id from that helper names the objects in that capture. The replay
+above is the debug simulation's tracker.
+
+One forward pass over a single row of 17 features, 5377 parameters, takes
+0.022 ms at the median on the x86_64 machine named with the digests above,
+with a spread of 0.002 ms. Three untimed calls were discarded, then ten
+were timed. The candidate table at the top of this document was measured
+on the Ryzen machine described there, so this timing stays in this section.
 
 ## The three questions the belt-clearance work left open
 
