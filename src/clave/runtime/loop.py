@@ -860,7 +860,7 @@ def _labels(
 
 def _offer_waste_objects(
     root: Path,
-    predictor: Predictor,
+    predictor: object,
     labels: tuple[Any, ...],
     simulated_time: float,
     unmeasured_extent: float,
@@ -871,6 +871,7 @@ def _offer_waste_objects(
 
     Scripted predictors ignore this. When tracking is configured, identity
     comes from these `WasteObject` values rather than from `associate()`.
+    The argument is duck-typed for `set_waste_objects` and `associator`.
     """
     setter = getattr(predictor, "set_waste_objects", None)
     associator = getattr(predictor, "associator", None)
