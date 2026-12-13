@@ -17,10 +17,12 @@ import pytest
 
 from clave.tracker.belt_frame import Footprint
 from clave.tracker.evidence import (
+    OUTCOME_COUNT,
     Code,
     Detection,
     Evidence,
     GroundTruth,
+    Material,
     PixelMask,
     Role,
 )
@@ -124,6 +126,25 @@ def test_a_reading_whose_role_its_sensor_does_not_produce_is_refused() -> None:
     )
     with pytest.raises(IntakeError, match="gate_wide"):
         intake.accept(misattributed)
+
+
+def test_ac_det_21_detection_camera_may_emit_material() -> None:
+    """AC-DET-21: a classifier on a detection camera emits spectral Material.
+
+    The perception contract maps Material to the spectral role. Intake admits
+    that pairing from a detection-role camera so YOLO class scores reach
+    fusion instead of aborting the run.
+    """
+    intake = Intake(Deployment.SIMULATED, sensors())
+    posterior = (1.0 / OUTCOME_COUNT,) * OUTCOME_COUNT
+    material = Evidence(
+        source_id="pick_wide",
+        role=Role.SPECTRAL,
+        observed_at_nanos=1_000,
+        confidence=0.85,
+        payload=Material(posterior=posterior),
+    )
+    assert intake.accept(material).role is Role.SPECTRAL
 
 
 def test_the_simulator_is_not_required_to_be_a_declared_camera() -> None:

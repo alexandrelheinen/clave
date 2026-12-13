@@ -41,6 +41,8 @@ def test_ac_det_04_missing_checkpoint_fails_closed(
             progress=False,
             segmenter=None,
             detection_checkpoint=tmp_path / "missing-yolo8n-seg.pt",
+            perception_source="yolo-seg",
+            ground_truth_tracker=False,
         )
 
 
@@ -77,30 +79,55 @@ def test_ac_det_20_runtime_docs_name_yolo_detection() -> None:
         assert "YOLO-seg" in text
 
 
-def test_ac_gt_07_missing_checkpoint_fails_for_both_sources(
+def test_ac_gt_07_missing_checkpoint_fails_for_yolo_seg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC-GT-07: yolo-seg and ground-truth both fail closed without weights."""
+    """AC-GT-07 / AC-DET-04: yolo-seg fails closed without weights."""
     from clave.tracker.adapters.learned_detection import load_segmenter as real_load
 
     monkeypatch.setattr("clave.sim.debug_run.load_segmenter", real_load)
     missing = tmp_path / "missing-yolo8n-seg.pt"
-    for source, ground_truth in (("yolo-seg", False), ("ground-truth", True)):
-        with pytest.raises(DebugRunError, match="yolo8n_seg"):
-            run(
-                root=ROOT,
-                out=tmp_path / source,
-                seconds=0.2,
-                seed=0,
-                window=False,
-                video=False,
-                frames=False,
-                progress=False,
-                segmenter=None,
-                detection_checkpoint=missing,
-                perception_source=source,
-                ground_truth_tracker=ground_truth,
-            )
+    with pytest.raises(DebugRunError, match="yolo8n_seg"):
+        run(
+            root=ROOT,
+            out=tmp_path / "yolo-seg",
+            seconds=0.2,
+            seed=0,
+            window=False,
+            video=False,
+            frames=False,
+            progress=False,
+            segmenter=None,
+            detection_checkpoint=missing,
+            perception_source="yolo-seg",
+            ground_truth_tracker=False,
+        )
+
+
+def test_ac_gt_08_ground_truth_runs_without_yolo_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-GT-08: ground-truth mode does not load or require YOLO-seg weights."""
+
+    def boom(path: Path) -> object:
+        raise AssertionError(f"load_segmenter must not run in ground-truth: {path}")
+
+    monkeypatch.setattr("clave.sim.debug_run.load_segmenter", boom)
+    report = run(
+        root=ROOT,
+        out=tmp_path,
+        seconds=0.6,
+        seed=0,
+        window=False,
+        video=False,
+        frames=False,
+        progress=False,
+        segmenter=None,
+        detection_checkpoint=tmp_path / "missing-yolo8n-seg.pt",
+        perception_source="ground-truth",
+        ground_truth_tracker=True,
+    )
+    assert report.captures > 0
 
 
 def test_ac_gt_07_file_disagreement_fails_the_run(

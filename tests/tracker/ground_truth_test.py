@@ -106,7 +106,7 @@ def test_ground_truth_tracker_config_and_cli_ac_gt_01() -> None:
     # Check config
     cfg = load(TRACKER_CONFIG)
     assert "ground_truth_tracker" in cfg
-    assert cfg["ground_truth_tracker"] is False
+    assert cfg["ground_truth_tracker"] is True
 
     # Check CLI without flag defaults to None (delegating to config)
     parser = _build_parser()
@@ -127,8 +127,8 @@ def test_ground_truth_tracker_config_and_cli_ac_gt_01() -> None:
 def test_ac_gt_07_config_and_cli_name_the_perception_source() -> None:
     """AC-GT-07: the debug file and clave sim name yolo-seg or ground-truth."""
     cfg = load(TRACKER_CONFIG)
-    assert cfg["perception_source"] == "yolo-seg"
-    assert cfg["ground_truth_tracker"] is False
+    assert cfg["perception_source"] == "ground-truth"
+    assert cfg["ground_truth_tracker"] is True
 
     parser = _build_parser()
     absent = parser.parse_args(["sim"])
