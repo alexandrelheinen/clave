@@ -3,19 +3,20 @@
 ## Intent
 
 A debug run's playable file is the free camera over the line. The detection
-camera, which is what the tracker actually segments, is only drawn as a small
-inset when a live window is open, and that inset has no boxes. An operator
-who wants to see which objects the gate camera covered has to open a window.
-This adds a second file of that camera, with a box on each object the
-segmentation covered, asked for on its own because the render is expensive.
+camera, which is what the tracker reads, is only drawn as a small inset when
+a live window is open, and that inset has no boxes. An operator who wants to
+see which objects the gate camera covered has to open a window. This adds a
+second file of that camera, with a box on each YOLO-seg instance on that
+colour frame, asked for on its own because the render is expensive.
 
 ## Scope
 
 **In.** A `--camera-video` flag on `clave sim`. When it is set, the run writes
 `camera-debug.mp4` of the primary detection camera, at the same size the
-tracker segments (`render`), with an axis-aligned box per object present in a
-segmentation of that same frame. The report names the file. The flag is off
-unless set, and a run that does not set it constructs no extra camera renderer.
+tracker reads (`render`), with an axis-aligned box per YOLO-seg instance on
+that colour frame. The report names the file. The flag is off unless set,
+and a run that does not set it constructs no extra camera renderer for that
+file.
 
 **Out.** A box painted on the free camera's own pixels. A box on the
 live-window inset. Caching decoded frames or holding more than one archive.
@@ -62,18 +63,18 @@ unpainted. A shorter frame keeps the one-pixel border of `AC-CAM-03`.
 
 ## Constraints
 
-The colour frame and the segmentation are separate renders of one camera at
-one size, at the video cadence, and only when the flag is set. A machine
-without `ffmpeg` still finishes the run and records that no file was written.
-Odd frame sizes are the caller's `render` tuple; the default `(640, 480)` is
-even, which is what the encoder's chroma format expects.
+The colour frame is the one YOLO-seg reads. Boxes are the bounds of those
+instance masks, painted at the video cadence, and only when the flag is set.
+A machine without `ffmpeg` still finishes the run and records that no file
+was written. Odd frame sizes are the caller's `render` tuple; the default
+`(640, 480)` is even, which is what the encoder's chroma format expects.
 
 ## Design notes
 
 The file is encoded with `StreamSettings`, because the pixels already exist.
 Boxes are painted in RGB before the encoder sees the frame. Bounds come from
-the same run-length masks `segment_masks` already returns for the tracker, so
-a box is the object's pixels and not a projection of its pose. The views
+the YOLO-seg instance masks the tracker already used for that colour frame,
+so a box is the object's pixels and not a projection of its pose. The views
 used to sit in a band under the free camera, and that band covered the
 placing bins. They now stand in a column on the right (`AC-CAM-06`).
 A one-pixel border does not survive the area filter that scale applies, so
