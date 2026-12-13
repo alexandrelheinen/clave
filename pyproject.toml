@@ -143,6 +143,10 @@ branch = true
 omit = [
     "src/clave/candidates/perception.py",
     "src/clave/candidates/policy.py",
+    # The association MLP builder imports torch inside the loader, the same
+    # way the perception and policy adapters do. The gate does not install
+    # torch, so measuring this file would punish every run that cannot load it.
+    "src/clave/candidates/tracking.py",
     "src/clave/sim/debug_run.py",
 ]
 

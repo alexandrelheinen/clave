@@ -117,13 +117,10 @@ def compare_associators(
                 agreements += 1
             elif crossing and guess.track_id is not None and truth.track_id is not None:
                 swaps += 1
-            # Under-segmentation: one cue while two objects share the frame
-            # and the learned rule opens a brand-new track instead of joining.
-            if (
-                len(later.visible_labels) >= 2
-                and guess.track_id is None
-                and truth.track_id is not None
-            ):
+            # Under-segmentation: one observation while two tracks were open
+            # (`AC-TRACK-54`). The frame carries a single cue for what ground
+            # truth still treats as two objects.
+            if len(tracks) >= 2 and len(later.visible_labels) == 1:
                 under_segmented += 1
 
     return IdentityRecovery(

@@ -24,11 +24,11 @@ def association_batches(
     Yields:
         Feature tensor and target tensor for one optimizer step.
     """
-    import torch
-
     pairs = _pairs(examples)
     if not pairs:
         return
+    import torch
+
     features = np.stack([pair.features for pair in pairs]).astype(np.float32)
     targets = np.asarray([pair.label for pair in pairs], dtype=np.float32)
     for start in range(0, len(pairs), batch_size):
