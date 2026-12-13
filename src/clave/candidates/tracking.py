@@ -43,6 +43,6 @@ def forward_association_mlp(model: Any) -> Callable[[], Any]:
     return run
 
 
-TRACKING_CANDIDATES: tuple[tuple[Candidate, Callable[[Any], Callable[[], Any]]], ...] = (
-    (Candidate(ASSOCIATION_MLP, _build_association_mlp), forward_association_mlp),
-)
+TRACKING_CANDIDATES: tuple[
+    tuple[Candidate, Callable[[Any], Callable[[], Any]]], ...
+] = ((Candidate(ASSOCIATION_MLP, _build_association_mlp), forward_association_mlp),)

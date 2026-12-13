@@ -729,9 +729,7 @@ def run(
                 labels,
                 data.time,
                 float(
-                    config.require(
-                        config.require(raw, "arm"), "max_grasp_width", "arm"
-                    )
+                    config.require(config.require(raw, "arm"), "max_grasp_width", "arm")
                 ),
                 conveyor.report.belt_speed,
                 exit_coordinate,

@@ -18,7 +18,8 @@ from clave.tracker.learned_association import (
     pair_features,
 )
 from clave.training.association_pairs import pairs_from_rollout
-from tests.tracker.association_contract import check_an_associator
+
+from .association_contract import check_an_associator
 
 
 def _footprint(x: float, y: float = 0.0) -> Footprint:
@@ -123,10 +124,11 @@ def test_crossing_outcome_is_stated_and_counted() -> None:
     )
     report = compare_associators(associator, examples)
     assert report.cues == 2
-    assert report.as_dict()["agreement_rate"] >= 0.0
+    assert report.agreement_rate >= 0.0
     # The comparison always reports swaps and under-segmentation fields.
-    assert "swaps" in report.as_dict()
-    assert "under_segmented" in report.as_dict()
+    payload = report.as_dict()
+    assert "swaps" in payload
+    assert "under_segmented" in payload
 
 
 def test_merge_outcome_is_stated() -> None:
