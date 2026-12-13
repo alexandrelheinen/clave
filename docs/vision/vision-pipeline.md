@@ -64,10 +64,12 @@ The pipeline runs in seven stages, each with its own section:
 Three facts bound what *perception* means in the repository as it stands, and a
 reader needs them before any formula:
 
-1. **Segmentation is exact.** Masks come from MuJoCo's segmentation buffer,
-   which labels each pixel with the geometry covering it. No trained model
-   segments the image. Everything after the mask is geometry computed from
-   pixels.
+1. **Instance masks come from YOLO-seg.** A detection camera supplies a
+   colour frame. Telemetry supplies the camera pose, the nadir optics, the
+   observation time, and the belt and surface heights. A local YOLO-seg
+   model returns the instance masks. Everything after the mask is geometry
+   computed from those pixels. MuJoCo's segmentation buffer is not the
+   runtime detection backend.
 2. **Material comes from the simulator's label.** No per-instance classifier
    runs in the loop. The material posterior is fed by `GroundTruth` evidence,
    and the record says so in its `simulated` field.
@@ -75,13 +77,17 @@ reader needs them before any formula:
    carries no identity and joins the nearest track inside a gate. The
    simulator's label arrives later, through a separate path.
 
-Which pose reaches the arm depends on one configuration key. With
-`ground_truth_tracker` set to `false`, the default in
-`configs/debug/tracker.yml`, selection and planning consume the poses derived
-from vision ([section 12](#12-the-grasp-pose)). With the `--gt` command-line
-flag they consume poses read straight from MuJoCo's physics, and the visual
-tracker keeps running alongside
-([section 12.3](#123-the-alternative-path-the-pose-from-physics)).
+Which pose reaches the arm depends on `perception_source` in
+`configs/debug/tracker.yml`. `yolo-seg`, the default, is the same choice as
+`ground_truth_tracker: false`: selection and planning consume the poses
+derived from vision ([section 12](#12-the-grasp-pose)). `ground-truth`, and
+the `--gt` and `--perception-source ground-truth` flags, consume poses read
+straight from MuJoCo's physics, and the visual tracker keeps running
+alongside
+([section 12.3](#123-the-alternative-path-the-pose-from-physics)). The two
+keys are one choice. When both are set and they disagree, the run fails. A
+missing YOLO-seg checkpoint fails closed on either source. Ground-truth
+feeding is not a detection fallback.
 
 ## 2. Frame, clock and propagation
 
@@ -234,21 +240,18 @@ loop renders at $640\times480$.
 
 ## 4. Instance segmentation
 
-### 4.1 The segmentation buffer
+### 4.1 Colour frame and telemetry
 
-With segmentation enabled, MuJoCo's renderer returns an array
-$S\in\mathbb{Z}^{H\times W\times 2}$ whose first channel is the identifier of
-the geometry visible at each pixel. For each identifier $g$ whose geometry is
-named `object_<slot>`, the instance mask is
+Runtime detection (`learned_detection.detect`, issue #117) takes one colour
+frame and one telemetry value. The segmenter is YOLO-seg (`yolo8n-seg`). It
+returns instance masks in pixel space. Telemetry places each mask on the belt:
+camera pose, nadir optics, observation time, render size, and the belt and
+surface heights. The same call accepts a simulator RGB render, a corpus frame,
+or a hardware grab. The call does not receive a simulator object, a geometry
+id, or a segmentation buffer.
 
-$$
-M_g = \{(u_i, v_i)\in\{0,\dots,W-1\}\times\{0,\dots,H-1\} : S(v_i,u_i,0) = g\}
-$$
-
-(`adapters/render.segment_masks`). The mask is exact in the sense that each
-pixel belongs to the geometry the rasterizer drew there. It includes the side
-faces perspective makes visible, and it excludes whatever another geometry
-covers, such as the arm or the effector passing between camera and belt.
+A missing checkpoint fails the run and names the train command. The path does
+not obtain masks from the simulator.
 
 A mask is stored as horizontal runs $(r, c_0, n)$, each covering pixels
 $(c_0,r),\dots,(c_0+n-1,r)$ (`evidence.PixelMask`). The type refuses frames with
@@ -256,12 +259,12 @@ no pixels, empty masks and runs outside the frame.
 
 ### 4.2 Discarding identity
 
-The mask dictionary is keyed by geometry name, and the slot in that name is the
-same integer the world hands out as `ObjectLabel.object_id`. The detection
-adapter iterates over the *values* and never copies a key into evidence
-(`detections_from_masks`). The only identity the simulator knows about a pixel
-is dropped here, and from this point on a detection does not know which object
-it belongs to.
+`detections_from_masks` iterates over mask values and never copies a key into
+evidence. YOLO-seg predictions are stored under iteration handles for that
+walk. A detection carries a mask and an oriented footprint, and no simulator
+object id, pool slot, or geometry name. Corpus recording still stores instance
+maps from the simulator so training can score masks. That recording is not the
+detection backend the tracker reads at runtime.
 
 ## 5. From mask to oriented box
 
@@ -941,8 +944,9 @@ instead.
 
 ### 12.3 The alternative path: the pose from physics
 
-With `--gt`, the pose comes from `ground_truth_markers`, which reads MuJoCo's
-state every 50 ms. It differs from the vision pose in four ways:
+With `perception_source: ground-truth`, or `--gt`, the pose comes from
+`ground_truth_markers`, which reads MuJoCo's state every 50 ms. It differs
+from the vision pose in four ways:
 
 - the point is the body's center of mass (`xipos`), not the center of a box in
   the image;
@@ -1035,10 +1039,12 @@ each body's center of mass (`xipos`), the same point the physics pose uses, and
 only bodies resting on the belt, with $z_s - 0.05 < z \le z_s + 0.15$, are
 counted.
 
-1. **Adapter.** Each mask is converted on its own by `detections_from_masks`,
-   and the geometry name the adapter discards is used by the evaluation only, to
-   pair the detection with its body. The true width and axis come from the same
-   vertex analysis as
+1. **Adapter.** Each mask is converted on its own by `detections_from_masks`.
+   This measurement pairs a detection with its body through a geometry name
+   the adapter discards. Runtime evidence does not carry that name: YOLO-seg
+   masks enter the same function under iteration handles
+   ([section 4](#4-instance-segmentation)). The true width and axis come from
+   the same vertex analysis as
    [section 12.3](#123-the-alternative-path-the-pose-from-physics).
 2. **Tracker.** The `Tracker` runs as in the loop, with `SimulatorIdentity`, the
    fusion settings and the `GroundTruth` evidence. Each record is paired with
@@ -1141,9 +1147,11 @@ on the pose.
 7. **Center.** The center is that of the image-aligned box, which differs from
    the centroid for asymmetric shapes and carries the half-pixel bias (9) of
    about 1.1 mm.
-8. **Segmentation.** Masks are exact because they come from the rasterizer. In a
-   real system segmentation would be a model with an error of its own, added to
-   everything above.
+8. **Segmentation.** Runtime masks come from YOLO-seg on the colour frame plus
+   telemetry, so they carry the model's own error on top of everything above.
+   The adapter numbers in section 14 were taken on rasterizer masks passed
+   through `detections_from_masks`, which is the geometry the runtime still
+   uses once a mask exists.
 
 ## 16. Reproducibility
 
