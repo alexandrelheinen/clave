@@ -1,0 +1,15 @@
+# Association MLP training (v1.7.0 learned tracker).
+
+training:
+  candidate: association-mlp
+  dataset: datasets/synthetic
+  checkpoints: runs
+  epochs: 5
+  batch_size: 32
+  learning_rate: 0.001
+  seed: 0
+  samples_per_crossing: 3
+  accumulation_steps: 1
+  class_balance: none
+  window_exit: 1.034
+  act_chunk_size: 10

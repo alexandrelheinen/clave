@@ -5,11 +5,10 @@ were trained to imitate, and it exists so the loop can be exercised on a machine
 with no deep learning framework installed. The checkpoint one loads the models
 trained at v0.7.0 and is what the reported figures come from.
 
-Neither tracks. CLAVE has no tracker, so the identity a proposal carries comes
-from the simulator by associating the predicted point with the nearest labeled
-object. A real line needs a tracker and this is where it plugs in; until then,
-every identity in a run is ground truth and no reported number should be read as
-evidence that identity was recovered from pixels.
+When a tracking checkpoint is configured, identity comes from `WasteObject`
+(`AC-TRACK-41`) and this module does not call `associate()`. Without tracking,
+the legacy geometric match against simulator labels remains for scripted and
+older scenarios.
 """
 
 from __future__ import annotations
@@ -25,6 +24,8 @@ from clave.data.examples import ObjectLabel
 from clave.data.expert import decide
 from clave.errors import ClaveError
 from clave.taxonomy import MATERIAL_CLASSES
+from clave.tracker.association import GATE_MULTIPLE
+from clave.tracker.track import WasteObject
 
 
 class InferenceError(ClaveError):
@@ -36,7 +37,8 @@ class Prediction:
     """What a predictor proposes for one frame.
 
     Attributes:
-        object_id: Identity of the object, associated from the simulator.
+        object_id: Track identity when the tracker is in use, otherwise the
+            simulator label a legacy geometric match recovered.
         material_class: Taxonomy identifier of the form `M-NN`.
         confidence: How sure the classifier is, 0.0 to 1.0.
         point: Proposed pick point in belt frame meters.
@@ -95,6 +97,10 @@ def associate(
 ) -> ObjectLabel | None:
     """Find the object a predicted point most plausibly refers to.
 
+    Legacy geometric match against simulator labels. When tracking is
+    configured the checkpoint predictor calls `match_waste_object` instead
+    (`AC-TRACK-41`).
+
     Args:
         point: The predicted pick point.
         labels: Objects the world holds this frame.
@@ -112,6 +118,34 @@ def associate(
     gaps = np.linalg.norm(places - np.asarray(point, dtype=np.float64), axis=1)
     at = int(np.argmin(gaps))
     return labels[at] if float(gaps[at]) <= radius else None
+
+
+def match_waste_object(
+    point: NDArray[np.float64],
+    objects: tuple[WasteObject, ...],
+) -> WasteObject | None:
+    """Match a pick point to a settled track by footprint gate.
+
+    Args:
+        point: The predicted pick point in belt frame meters.
+        objects: Tracks the tracker settled for this frame.
+
+    Returns:
+        The nearest object whose footprint gate covers the point, or None.
+    """
+    if not objects:
+        return None
+    places = np.asarray([item.footprint.center for item in objects], dtype=np.float64)
+    gaps = np.linalg.norm(
+        places[:, :2] - np.asarray(point, dtype=np.float64)[:2], axis=1
+    )
+    gates = GATE_MULTIPLE * np.asarray(
+        [item.footprint.major_extent for item in objects], dtype=np.float64
+    )
+    inside = np.flatnonzero(gaps <= gates)
+    if inside.size == 0:
+        return None
+    return objects[int(inside[int(np.argmin(gaps[inside]))])]
 
 
 class ScriptedPredictor:
@@ -156,6 +190,9 @@ class CheckpointPredictor:
     separately: the classifier says what is on the belt and the policy says
     where to reach. The classifier abstains when no class clears the presence
     floor, which is how a frame with nothing on it produces no proposal.
+
+    When `tracking` names a checkpoint, identity comes from `WasteObject`
+    and `associate()` is not called (`AC-TRACK-41`, `AC-TRACK-44`).
     """
 
     def __init__(
@@ -165,15 +202,17 @@ class CheckpointPredictor:
         policy: str,
         presence_floor: float,
         association_radius: float,
+        tracking: str | None = None,
     ):
-        """Load both checkpoints.
+        """Load perception, policy, and optionally the tracking checkpoint.
 
         Args:
             checkpoints: Directory the training runs wrote to.
             perception: Registry name of the classifier.
             policy: Registry name of the pick policy.
             presence_floor: Probability below which the classifier abstains.
-            association_radius: How far an identity association may reach.
+            association_radius: How far a legacy label match may reach.
+            tracking: Registry name of the tracking candidate, or None.
 
         Raises:
             InferenceError: If a checkpoint is absent or holds another
@@ -181,15 +220,47 @@ class CheckpointPredictor:
         """
         self._perception_name = perception
         self._policy_name = policy
+        self._tracking_name = tracking
         self._presence_floor = presence_floor
         self._association_radius = association_radius
+        self._waste_objects: tuple[WasteObject, ...] = ()
+        # Fail closed on a missing tracking checkpoint before loading the
+        # heavier perception and policy weights (`AC-TRACK-44`).
+        if tracking is not None:
+            from clave.tracker.learned_association import (
+                AssociationError,
+                load_associator,
+            )
+
+            best = checkpoints / f"{tracking}.best.pt"
+            latest = checkpoints / f"{tracking}.pt"
+            path = best if best.is_file() else latest
+            try:
+                self._associator = load_associator(path)
+            except AssociationError as error:
+                raise InferenceError(str(error)) from error
+        else:
+            self._associator = None
         self._perception = _load(checkpoints, perception)
         self._policy = _load(checkpoints, policy)
 
     @property
     def name(self) -> str:
         """The name recorded in the run report."""
-        return f"{self._perception_name} + {self._policy_name}"
+        if self._tracking_name is None:
+            return f"{self._perception_name} + {self._policy_name}"
+        return (
+            f"{self._perception_name} + {self._policy_name} + {self._tracking_name}"
+        )
+
+    @property
+    def associator(self) -> Any:
+        """The learned associator when tracking is configured, else None."""
+        return self._associator
+
+    def set_waste_objects(self, objects: tuple[WasteObject, ...]) -> None:
+        """Supply the tracks the next `predict` call may join (`AC-TRACK-41`)."""
+        self._waste_objects = objects
 
     def predict(
         self,
@@ -223,6 +294,16 @@ class CheckpointPredictor:
         point = np.asarray(
             (float(action[0]), float(action[1]), float(action[2])), dtype=np.float64
         )
+        if self._associator is not None:
+            matched = match_waste_object(point, self._waste_objects)
+            if matched is None:
+                return None
+            return Prediction(
+                object_id=matched.track_id,
+                material_class=MATERIAL_CLASSES[index].id,
+                confidence=confidence,
+                point=point,
+            )
         associated = associate(point, labels, self._association_radius)
         if associated is None:
             return None

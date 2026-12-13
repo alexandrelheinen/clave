@@ -79,12 +79,22 @@ def yolo_seg_loss(model: Any, batch: Any) -> Any:
     )
 
 
+def association_loss(model: Any, batch: tuple[Any, Any]) -> Any:
+    """Binary cross entropy on whether a cue belongs to a track."""
+    import torch
+
+    features, targets = batch
+    logits = model(features).squeeze(-1)
+    return torch.nn.functional.binary_cross_entropy_with_logits(logits, targets)
+
+
 OBJECTIVES: dict[str, Objective] = {
     "resnet50-baseline": multilabel_presence,
     "faster-rcnn-mobilenetv3": detection_loss,
     "yolo8n-seg": yolo_seg_loss,
     "behavior-cloning-baseline": pick_position,
     "act": act_loss,
+    "association-mlp": association_loss,
 }
 
 
@@ -139,4 +149,8 @@ def batches_for(
         return adapters.policy_batches(
             examples, batch_size, window_exit, input_side=input_side
         )
+    if candidate == "association-mlp":
+        from clave.training.association_batches import association_batches
+
+        return association_batches(examples, batch_size)
     raise KeyError(candidate)

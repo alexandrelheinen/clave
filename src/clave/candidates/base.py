@@ -30,6 +30,7 @@ class Stage(Enum):
 
     PERCEPTION = "perception"
     POLICY = "policy"
+    TRACKING = "tracking"
 
 
 @dataclass(frozen=True)

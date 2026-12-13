@@ -9,10 +9,12 @@ from clave.candidates.base import Candidate, Stage
 from clave.candidates.bench import BenchResult, benchmark
 from clave.candidates.perception import PERCEPTION_CANDIDATES
 from clave.candidates.policy import POLICY_CANDIDATES
+from clave.candidates.tracking import TRACKING_CANDIDATES
 
 REGISTRY: tuple[tuple[Candidate, Callable[[Any], Callable[[], Any]]], ...] = (
     *PERCEPTION_CANDIDATES,
     *POLICY_CANDIDATES,
+    *TRACKING_CANDIDATES,
 )
 
 
@@ -29,7 +31,7 @@ def by_stage(stage: Stage) -> tuple[Any, ...]:
     """List the specs belonging to one learned stage.
 
     Args:
-        stage: Perception or policy.
+        stage: Perception, policy, or tracking.
 
     Returns:
         The matching specs.
