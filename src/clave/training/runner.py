@@ -163,6 +163,9 @@ def train(
     if config.candidate == "yolo8n-seg":
         return _train_yolo_seg(config, description, run, world)
 
+    if config.candidate == "association-mlp":
+        return _train_association(config, description, run, world)
+
     if config.candidate == "act":
         # ACT is built with a chunk size suited to this data rather than the
         # upstream default v0.4.0 benchmarked. Recorded in the run's config
@@ -375,6 +378,109 @@ def train(
             )
         if validation_sample is not None and selection.stops(config.patience or 1):
             break
+
+    run.completed = True
+    run.write(run_record_path(config.checkpoints, config.candidate))
+    return run
+
+
+def _train_association(
+    config: TrainingConfig,
+    description: Any,
+    run: TrainingRun,
+    world: Path,
+) -> TrainingRun:
+    """Train the association MLP from consecutive-frame pairs (`AC-TRACK-50`).
+
+    Refuses a dataset whose `config_digest` does not match the world file
+    (`AC-TRACK-46`). Walks whole rollouts so adjacent frames stay paired
+    (`AC-TRACK-47`).
+    """
+    from clave.corpus.artifacts import digest_of
+    from clave.data.dataset import DatasetError, iter_split
+
+    world_digest = digest_of(world)
+    if description.config_digest != world_digest:
+        raise DatasetError(
+            f"{config.dataset} was recorded against world "
+            f"{description.config_digest[:12]}, and the tree is "
+            f"{world_digest[:12]}"
+        )
+
+    import numpy as np
+    import torch
+
+    from clave.tracker.learned_association import (
+        AssociationScorer,
+        save_associator,
+    )
+    from clave.training.association_pairs import pairs_from_rollout
+
+    model = AssociationScorer()
+    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+    best_loss = float("inf")
+
+    for epoch in range(config.epochs):
+        began = time.perf_counter()
+        total_loss = 0.0
+        steps = 0
+        model.train(True)
+        for rollout in iter_split(config.dataset, "train"):
+            pairs = pairs_from_rollout(rollout.examples)
+            if not pairs:
+                continue
+            for start in range(0, len(pairs), config.batch_size):
+                batch = pairs[start : start + config.batch_size]
+                features = torch.from_numpy(
+                    np.stack([pair.features for pair in batch]).astype(np.float32)
+                )
+                targets = torch.from_numpy(
+                    np.asarray([pair.label for pair in batch], dtype=np.float32)
+                )
+                optimizer.zero_grad()
+                logits = model(features).squeeze(-1)
+                loss = torch.nn.functional.binary_cross_entropy_with_logits(
+                    logits, targets
+                )
+                loss.backward()
+                optimizer.step()
+                total_loss += float(loss.item())
+                steps += 1
+        mean_loss = total_loss / max(steps, 1)
+        run.epochs.append(
+            EpochRecord(
+                index=epoch,
+                loss=mean_loss,
+                seconds=time.perf_counter() - began,
+                selection_score=None,
+            )
+        )
+        if mean_loss < best_loss:
+            best_loss = mean_loss
+            run.best_score = -mean_loss
+            run.best_epoch = epoch
+            save_associator(
+                model,
+                config.checkpoints / f"{config.candidate}.best.pt",
+                meta={
+                    "seed": config.seed,
+                    "config_digest": config.digest,
+                    "dataset_digest": run.dataset_digest,
+                    "world_digest": world_digest,
+                    "environment": run.environment,
+                },
+            )
+        save_associator(
+            model,
+            config.checkpoints / f"{config.candidate}.pt",
+            meta={
+                "seed": config.seed,
+                "config_digest": config.digest,
+                "dataset_digest": run.dataset_digest,
+                "world_digest": world_digest,
+                "environment": run.environment,
+            },
+        )
 
     run.completed = True
     run.write(run_record_path(config.checkpoints, config.candidate))

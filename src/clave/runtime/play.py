@@ -31,6 +31,7 @@ def predictor_for(
         policy=scenario.policy or "",
         presence_floor=settings.presence_floor,
         association_radius=settings.association_radius,
+        tracking=settings.tracking,
     )
 
 

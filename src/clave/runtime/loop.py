@@ -85,6 +85,7 @@ class RuntimeSettings:
     Attributes:
         perception: Registry name of the classifier.
         policy: Registry name of the pick policy.
+        tracking: Registry name of the tracking candidate, or None.
         checkpoints: Directory the training runs wrote to.
         seconds: Simulated seconds to run.
         capture_interval_seconds: Simulated seconds between captures.
@@ -92,7 +93,7 @@ class RuntimeSettings:
         frame_width: Frame width in pixels.
         seed: Seed controlling belt speed, placement and spawn timing.
         presence_floor: Probability below which the classifier abstains.
-        association_radius: How far an identity association may reach.
+        association_radius: How far a legacy label match may reach.
         belt_frame: Name of the coordinate frame pick points are expressed in,
             carried into every published message so a consumer knows what the
             numbers mean.
@@ -101,6 +102,7 @@ class RuntimeSettings:
 
     perception: str
     policy: str
+    tracking: str | None
     checkpoints: Path
     seconds: float
     capture_interval_seconds: float
@@ -135,9 +137,12 @@ class RuntimeSettings:
                 raise RuntimeConfigError(
                     f"routing.channels names {class_id!r}, which is not in the taxonomy"
                 )
+        tracking_raw = runtime.get("tracking")
+        tracking = None if tracking_raw in (None, "") else str(tracking_raw)
         settings = cls(
             perception=str(_require(runtime, "perception", "runtime")),
             policy=str(_require(runtime, "policy", "runtime")),
+            tracking=tracking,
             checkpoints=Path(str(_require(runtime, "checkpoints", "runtime"))),
             seconds=float(_require(runtime, "seconds", "runtime")),
             capture_interval_seconds=float(
@@ -718,6 +723,19 @@ def run(
                 float(angle) for angle in armmod.joint_positions(model, data, indices)
             )
             truth.update({label.object_id: label.material_class for label in labels})
+            _offer_waste_objects(
+                root,
+                predictor,
+                labels,
+                data.time,
+                float(
+                    config.require(
+                        config.require(raw, "arm"), "max_grasp_width", "arm"
+                    )
+                ),
+                conveyor.report.belt_speed,
+                exit_coordinate,
+            )
             prediction = predictor.predict(frame, joints, labels, exit_coordinate)
             if prediction is None:
                 report.silent_frames += 1
@@ -840,6 +858,63 @@ def _labels(
             )
         )
     return tuple(labels)
+
+
+def _offer_waste_objects(
+    root: Path,
+    predictor: Predictor,
+    labels: tuple[Any, ...],
+    simulated_time: float,
+    unmeasured_extent: float,
+    belt_speed: float,
+    window_exit: float,
+) -> None:
+    """Settle tracks and hand them to a checkpoint predictor (`AC-TRACK-41`).
+
+    Scripted predictors ignore this. When tracking is configured, identity
+    comes from these `WasteObject` values rather than from `associate()`.
+    """
+    setter = getattr(predictor, "set_waste_objects", None)
+    associator = getattr(predictor, "associator", None)
+    if setter is None or associator is None:
+        return
+
+    from clave.tracker.evidence import Evidence, GroundTruth, Role
+    from clave.tracker.fusion import FusionSettings
+    from clave.tracker.intake import Deployment, Intake
+    from clave.tracker.sensors import load_sensors
+    from clave.tracker.track import Tracker
+    from clave.world.config import load as load_world
+
+    world = load_world(root / "configs" / "world" / "sorting_line.yml")
+    tracker = Tracker(
+        intake=Intake(Deployment.SIMULATED, load_sensors(world)),
+        associator=associator,
+        settings=FusionSettings.load(
+            root / "configs" / "perception" / "fusion.yml",
+            root / "configs" / "world" / "sorting_line.yml",
+        ),
+        belt_speed=belt_speed,
+        window_exit=window_exit,
+        unmeasured_extent=unmeasured_extent,
+    )
+    at_nanos = int(simulated_time * NANOS_PER_SECOND)
+    for label in labels:
+        tracker.observe(
+            Evidence(
+                source_id="simulator",
+                role=Role.GROUND_TRUTH,
+                observed_at_nanos=at_nanos,
+                confidence=1.0,
+                payload=GroundTruth(
+                    object_id=label.object_id,
+                    material_class=label.material_class,
+                    position=label.position,
+                ),
+            ),
+            at_nanos,
+        )
+    setter(tracker.settle(at_nanos))
 
 
 def write_record(path: Path, report: RunReport) -> None:

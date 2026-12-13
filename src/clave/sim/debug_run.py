@@ -271,6 +271,39 @@ def _progress(steps: int, enabled: bool) -> Any:
     return tqdm(range(steps), desc="Simulating", unit="step")
 
 
+def _resolve_associator(root: Path, debug: dict[str, Any]) -> Any:
+    """Load a learned associator when the debug config names one.
+
+    Args:
+        root: Repository root.
+        debug: Parsed `configs/debug/tracker.yml`.
+
+    Returns:
+        A `LearnedAssociator` when `tracking` is set, otherwise
+        `SimulatorIdentity`.
+
+    Raises:
+        DebugRunError: If tracking is named and the checkpoint is absent
+            (`AC-TRACK-44`).
+    """
+    tracking = debug.get("tracking")
+    if tracking in (None, ""):
+        return SimulatorIdentity()
+    from clave.tracker.learned_association import AssociationError, load_associator
+
+    checkpoints = Path(str(debug.get("tracking_checkpoints", "runs")))
+    if not checkpoints.is_absolute():
+        checkpoints = root / checkpoints
+    name = str(tracking)
+    best = checkpoints / f"{name}.best.pt"
+    latest = checkpoints / f"{name}.pt"
+    path = best if best.is_file() else latest
+    try:
+        return load_associator(path)
+    except AssociationError as error:
+        raise DebugRunError(str(error)) from error
+
+
 def mujoco_body_id(model: Any, name: str) -> int:
     """Return a body id without importing MuJoCo at module import time."""
     import mujoco
@@ -522,7 +555,7 @@ def run(
 
     tracker = Tracker(
         intake=Intake(Deployment.SIMULATED, sensors),
-        associator=SimulatorIdentity(),
+        associator=_resolve_associator(root, debug),
         settings=FusionSettings.load(fusion_path, world_path),
         belt_speed=plan.belt.speed,
         window_exit=belt.window_exit(plan) or 1.034,

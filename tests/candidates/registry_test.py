@@ -16,6 +16,7 @@ def test_registry_lists_every_shortlisted_architecture() -> None:
         "act",
         "diffusion-policy",
         "behavior-cloning-baseline",
+        "association-mlp",
     }
 
 
@@ -23,6 +24,7 @@ def test_both_stages_meet_the_roadmap_floor_of_three() -> None:
     """Three per stage is the target v0.1.2 set."""
     assert len(by_stage(Stage.PERCEPTION)) >= 3
     assert len(by_stage(Stage.POLICY)) >= 3
+    assert len(by_stage(Stage.TRACKING)) >= 1
 
 
 def test_every_candidate_records_a_license() -> None:
@@ -37,7 +39,7 @@ def test_every_candidate_records_its_source() -> None:
 
 def test_the_registry_is_readable_without_loading_anything() -> None:
     """Inspecting the registry imports no heavy library."""
-    assert len(REGISTRY) == 7
+    assert len(REGISTRY) == 8
     for candidate, forward_for in REGISTRY:
         assert callable(candidate.build)
         assert callable(forward_for)
