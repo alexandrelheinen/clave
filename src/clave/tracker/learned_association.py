@@ -138,7 +138,7 @@ class AssociationScorer:
 
     def state_dict(self) -> dict[str, Any]:
         """Weights for checkpointing."""
-        return self.net.state_dict()
+        return dict(self.net.state_dict())
 
     def load_state_dict(self, state: dict[str, Any]) -> None:
         """Restore weights from a checkpoint."""
