@@ -35,9 +35,18 @@ video:
   # here, against nine seconds of physics and segmentation put together.
   interval_seconds: 0.0333
 
-# When true, downstream selection and trajectory planning consume ground-truth
-# object states from MuJoCo physics rather than tracker estimates.
-# The visual tracker continues to run concurrently.
+# Downstream pose source for selection and planning (AC-GT-07).
+# `yolo-seg` plans from tracker beliefs built on YOLO-seg detections.
+# `ground-truth` plans from MuJoCo grasp markers. The tracker still
+# observes. Detection is YOLO-seg in both cases. A missing checkpoint
+# fails the run; MuJoCo masks are not a fallback.
+# `ground_truth_tracker` is the same choice: true only for `ground-truth`.
+# The two must agree.
+perception_source: yolo-seg
+
+# Same choice as perception_source. True feeds the selector from MuJoCo
+# physics. False feeds it from YOLO-seg tracker beliefs. The visual tracker
+# continues to run concurrently either way.
 ground_truth_tracker: false
 
 # Learned detection checkpoint (issue #117). Colour frames plus telemetry go

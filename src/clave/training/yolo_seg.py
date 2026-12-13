@@ -367,4 +367,6 @@ def _as_bool_mask(mask: Any, height: int, width: int) -> NDArray[np.bool_]:
         tensor = functional.interpolate(
             tensor, size=(height, width), mode="bilinear", align_corners=False
         )
-    return tensor.squeeze().cpu().numpy() > 0.5
+    # The Ultralytics mask tensor is untyped. Force a numeric array first.
+    values = np.asarray(tensor.squeeze().cpu().numpy(), dtype=np.float32)
+    return values > 0.5
