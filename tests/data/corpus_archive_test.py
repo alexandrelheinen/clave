@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from clave.data.dataset import FORMAT_CORPUS, load_split, write
+from clave.data.dataset import FORMAT_CORPUS, iter_split, load_split, read, write
 from clave.data.examples import CameraCapture, Example, ObjectLabel, Rollout
 
 
@@ -73,3 +73,48 @@ def test_a_corpus_archive_round_trips_cameras_and_pose(tmp_path: Path) -> None:
     assert got.captures[0].instance_ids is not None
     assert int(got.captures[0].instance_ids[1, 2]) == 7
     assert restored[0].belt_speed == 0.30
+
+
+def test_ac_corpus_09_train_loader_keeps_instance_maps(tmp_path: Path) -> None:
+    """AC-CORPUS-09: iter_split keeps captures after the archive closes."""
+    frame = np.zeros((4, 5, 3), dtype=np.uint8)
+    instance = np.zeros((4, 5), dtype=np.uint16)
+    instance[1, 2] = 7
+    captures = (
+        CameraCapture("gate_wide", frame, (_label(),), instance),
+        CameraCapture("pick_wide", frame.copy(), (_label(),), instance.copy()),
+    )
+    example = Example(
+        frame=frame,
+        labels=captures[0].labels,
+        simulated_time=1.5,
+        seed=3,
+        config_digest="world",
+        captures=captures,
+    )
+    rollout = Rollout(
+        "rollout_000",
+        seed=3,
+        examples=(example,),
+        belt_speed=0.30,
+        spacing=0.35,
+    )
+    write(
+        tmp_path,
+        (rollout,),
+        {"train": ("rollout_000",)},
+        seed=0,
+        config_digest="world",
+        role="train",
+        campaign_id="campaign",
+    )
+    description = read(tmp_path)
+    assert description.format_version == FORMAT_CORPUS
+    loaded = next(iter_split(tmp_path, "train"))
+    got = loaded.examples[0]
+    assert len(got.captures) == 2
+    assert got.captures[0].camera_id == "gate_wide"
+    assert got.captures[0].instance_ids is not None
+    assert int(got.captures[0].instance_ids[1, 2]) == 7
+    assert got.captures[1].instance_ids is not None
+    assert int(got.captures[1].instance_ids[1, 2]) == 7

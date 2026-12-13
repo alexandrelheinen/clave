@@ -1,8 +1,9 @@
-"""Downstream pose source (AC-GT-07).
+"""Downstream pose source (AC-GT-07, AC-GT-08).
 
 `yolo-seg` and `ground-truth` are one choice, named beside the
 `ground_truth_tracker` boolean. A disagreement fails. An unknown name fails.
-Neither path substitutes MuJoCo masks for a detector.
+Neither path substitutes MuJoCo masks for a detector. An empty configuration
+defaults to ground-truth.
 """
 
 from __future__ import annotations
@@ -18,10 +19,10 @@ from clave.sim.perception_source import (
 )
 
 
-def test_ac_gt_07_yolo_seg_is_the_default() -> None:
-    """AC-GT-07: an empty configuration selects yolo-seg."""
-    assert resolve_perception_source(None, None) == YOLO_SEG
-    assert resolve_perception_source(YOLO_SEG, None) == YOLO_SEG
+def test_ac_gt_07_ground_truth_is_the_default() -> None:
+    """AC-GT-07: an empty configuration selects ground-truth."""
+    assert resolve_perception_source(None, None) == GROUND_TRUTH
+    assert resolve_perception_source(GROUND_TRUTH, None) == GROUND_TRUTH
 
 
 def test_ac_gt_07_boolean_false_is_yolo_seg() -> None:

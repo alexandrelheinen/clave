@@ -10,6 +10,7 @@ construct it with a stub defined here rather than with the shipped one.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -514,3 +515,95 @@ def test_a_track_still_being_observed_is_not_retired() -> None:
         assert held.settle(at_nanos=at), "retired while still being seen"
         at += SECOND // 2
     assert held.retired == 0
+
+
+def test_ac_track_45_coasts_two_missed_captures_then_retires() -> None:
+    """AC-TRACK-45: an active track coasts through two missed captures.
+
+    Detection at t0, then settle-only at +0.5 s and +1.0 s while the
+    alpha-beta filter carries the pose. The track retires only after
+    unobserved time exceeds retire_after_seconds (1.5 s).
+    """
+    held = tracker()
+    bound = held.settings.retire_after
+    assert math.isclose(bound, 1.5, abs_tol=1e-9)
+    opened = SECOND
+    held.observe(detection(at=opened, x=-1.0), at_nanos=opened)
+    assert len(held.settle(at_nanos=opened)) == 1
+
+    half = SECOND // 2
+    assert held.settle(at_nanos=opened + half), "retired after one missed capture"
+    assert held.retired == 0
+    records = held.settle(at_nanos=opened + 2 * half)
+    assert records, "retired after two missed captures"
+    assert held.retired == 0
+    # Pose continues along the belt under the filter / belt model.
+    assert float(records[0].footprint.center[0]) > -1.0
+
+    assert held.settle(at_nanos=opened + int(bound * SECOND) + 1) == ()
+    assert held.retired == 1
+
+
+def test_ac_track_45_ground_truth_does_not_reset_detection_clock() -> None:
+    """AC-TRACK-45: ground-truth labels do not refresh a detected track's clock."""
+    held = tracker(associator=SimulatorIdentity())
+    opened = SECOND
+    held.observe(detection(at=opened, x=-1.0), at_nanos=opened)
+    held.observe(label(at=opened, object_id=3), at_nanos=opened)
+    half = SECOND // 2
+    # Missed detections with continued ground-truth folds.
+    held.observe(label(at=opened + half, object_id=3), at_nanos=opened + half)
+    assert held.settle(at_nanos=opened + half)
+    held.observe(label(at=opened + 2 * half, object_id=3), at_nanos=opened + 2 * half)
+    assert held.settle(at_nanos=opened + 2 * half)
+    bound = held.settings.retire_after
+    assert held.settle(at_nanos=opened + int(bound * SECOND) + 1) == ()
+    assert held.retired == 1
+
+
+def test_ac_track_45_ground_truth_only_track_refreshes_observation() -> None:
+    """AC-TRACK-45: a never-detected track stays open while ground truth reports."""
+    held = tracker(associator=SimulatorIdentity())
+    at = SECOND
+    for step in range(6):
+        now = at + step * (SECOND // 2)
+        held.observe(label(at=now, object_id=3), at_nanos=now)
+        assert held.settle(at_nanos=now), f"retired at step {step}"
+    assert held.retired == 0
+
+
+def test_ac_det_21_classified_detection_folds_without_role_mismatch() -> None:
+    """AC-DET-21: YOLO Material from a detection camera reaches fusion."""
+    from clave.tracker.adapters.learned_detection import (
+        DetectionTelemetry,
+        InstancePrediction,
+        StubSegmenter,
+        detect,
+    )
+    from clave.tracker.belt_frame import NadirOptics
+
+    held = tracker(associator=SimulatorIdentity())
+    height, width = 48, 64
+    mask = np.zeros((height, width), dtype=bool)
+    mask[10:30, 16:40] = True
+    model = StubSegmenter(
+        [InstancePrediction(mask=mask, class_index=1, confidence=0.9)]
+    )
+    telem = DetectionTelemetry(
+        source_id="pick_wide",
+        observed_at_nanos=SECOND,
+        camera=np.asarray((-1.0, 0.0, 1.942), dtype=np.float64),
+        optics=NadirOptics(camera_height=1.942, fovy=math.radians(55.65)),
+        render=(width, height),
+        surface_height=0.95,
+        belt_surface=0.90,
+    )
+    frame = np.zeros((height, width, 3), dtype=np.uint8)
+    readings = detect(frame, telem, model, emit_material=True)
+    assert any(item.role is Role.SPECTRAL for item in readings)
+    for reading in readings:
+        held.observe(reading, at_nanos=SECOND)
+    records = held.settle(at_nanos=SECOND)
+    assert len(records) == 1
+    assert Role.DETECTION in records[0].evidence
+    assert Role.SPECTRAL in records[0].evidence
