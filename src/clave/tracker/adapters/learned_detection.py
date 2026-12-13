@@ -112,34 +112,36 @@ def detect(
     """
     _check_frame(frame, telemetry.render)
     predictions = model.segment(frame)
-    masks: dict[str, Any] = {}
-    materials: list[Evidence] = []
+    # One instance at a time, Detection then optional Material, so the tracker
+    # can attach the class score to the track that detection just opened
+    # (AC-DET-21) without inventing a footprint for Material.
+    readings: list[Evidence] = []
     for index, prediction in enumerate(predictions):
         packed = pixel_mask_from_array(prediction.mask)
         if packed is None:
             continue
-        # Keys are iteration handles only; detections_from_masks discards them.
-        masks[f"instance_{index}"] = packed
+        detections = detections_from_masks(
+            {f"instance_{index}": packed},
+            source_id=telemetry.source_id,
+            observed_at_nanos=telemetry.observed_at_nanos,
+            camera=telemetry.camera,
+            optics=telemetry.optics,
+            surface_height=telemetry.surface_height,
+            render=telemetry.render,
+            belt_surface=telemetry.belt_surface,
+        )
+        if not detections:
+            continue
+        readings.extend(detections)
         if emit_material and prediction.class_index is not None:
-            materials.append(
+            readings.append(
                 _material_evidence(
                     telemetry,
                     prediction.class_index,
                     prediction.confidence,
                 )
             )
-
-    detections = detections_from_masks(
-        masks,
-        source_id=telemetry.source_id,
-        observed_at_nanos=telemetry.observed_at_nanos,
-        camera=telemetry.camera,
-        optics=telemetry.optics,
-        surface_height=telemetry.surface_height,
-        render=telemetry.render,
-        belt_surface=telemetry.belt_surface,
-    )
-    return detections + tuple(materials)
+    return tuple(readings)
 
 
 def load_segmenter(checkpoint: Path) -> InstanceSegmenter:

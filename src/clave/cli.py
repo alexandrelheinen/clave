@@ -1037,9 +1037,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "feed downstream selection and planning from ground-truth MuJoCo "
             "physics state instead of YOLO-seg tracker beliefs. The same "
-            "choice as --perception-source ground-truth. Detection stays on "
-            "YOLO-seg; a missing checkpoint fails and does not fall back to "
-            "MuJoCo masks"
+            "choice as --perception-source ground-truth. Does not load "
+            "YOLO-seg; a missing checkpoint is irrelevant in this mode"
         ),
     )
     sim.add_argument(
@@ -1047,10 +1046,10 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("yolo-seg", "ground-truth"),
         default=None,
         help=(
-            "downstream pose source. yolo-seg (default) plans from tracker "
-            "beliefs built on YOLO-seg detections. ground-truth plans from "
-            "MuJoCo markers and is the same choice as --gt. The two flags "
-            "may not contradict. A missing YOLO checkpoint fails the run"
+            "downstream pose source. ground-truth (default) plans from MuJoCo "
+            "markers and does not load YOLO-seg. yolo-seg plans from tracker "
+            "beliefs and fails closed if the checkpoint is missing. Same "
+            "choice as --gt for ground-truth; the two flags may not contradict"
         ),
     )
     sim.add_argument(

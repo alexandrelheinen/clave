@@ -90,8 +90,6 @@ module = [
     "sam2.*",
     "lerobot.*",
     "diffusers.*",
-    "ultralytics",
-    "ultralytics.*",
     "mujoco.*",
     "yaml",
     "cbor2",
@@ -109,6 +107,14 @@ module = [
     "gtsam.*",
 ]
 ignore_missing_imports = true
+
+# Ultralytics ships incomplete stubs. When the optional extra is absent,
+# ignore_missing_imports is enough. When it is installed (local train /
+# sim), follow_imports skip keeps those stubs from failing the gate.
+[[tool.mypy.overrides]]
+module = ["ultralytics", "ultralytics.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 # The behavior cloning baseline subclasses torch.nn.Module inside a builder. On
 # a machine with torch installed mypy resolves that base class; on the gate,

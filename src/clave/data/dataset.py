@@ -503,8 +503,32 @@ def _load_rollout(
 
 
 def _owned_frame(example: Example) -> Example:
-    """Copy the frame so it survives closing the archive it was read from."""
-    return replace(example, frame=np.array(example.frame, copy=True), captures=())
+    """Copy pixels so they survive closing the archive they were read from.
+
+    Camera captures and their instance maps stay with the example. YOLO-seg
+    trains on those maps (`AC-CORPUS-09`); dropping them here made a corpus
+    archive look unlabeled to `clave train`.
+    """
+    from clave.data.examples import CameraCapture
+
+    captures = tuple(
+        CameraCapture(
+            camera_id=capture.camera_id,
+            frame=np.array(capture.frame, copy=True),
+            labels=capture.labels,
+            instance_ids=(
+                None
+                if capture.instance_ids is None
+                else np.array(capture.instance_ids, copy=True)
+            ),
+        )
+        for capture in example.captures
+    )
+    return replace(
+        example,
+        frame=np.array(example.frame, copy=True),
+        captures=captures,
+    )
 
 
 def _joints_at(joints: object, index: int) -> tuple[float, ...]:
