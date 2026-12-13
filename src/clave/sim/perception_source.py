@@ -3,8 +3,10 @@
 `perception_source` and `ground_truth_tracker` are one choice. `yolo-seg`
 matches the boolean false. `ground-truth` matches the boolean true and the
 `--gt` flag. A command-line choice overrides the file. Two answers in the
-same layer that disagree fail the run. Detection stays on a colour frame
-and telemetry through YOLO-seg in either case (issue #117, `AC-GT-07`).
+same layer that disagree fail the run. An empty configuration defaults to
+`ground-truth` so a checkout without YOLO weights still simulates
+(`AC-GT-07`, `AC-GT-08`). YOLO-seg still fails closed when selected and the
+checkpoint is missing (`AC-DET-04`).
 """
 
 from __future__ import annotations
@@ -81,7 +83,7 @@ def resolve_perception_source(
     )
     if chosen is not None:
         return chosen
-    return YOLO_SEG
+    return GROUND_TRUTH
 
 
 def _layer(named: object, ground_truth: object, *, where: str) -> str | None:

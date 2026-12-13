@@ -90,12 +90,25 @@ class Intake:
                 f"{evidence.source_id!r} is not a sensor this line declares, "
                 f"so its reading cannot be audited"
             )
-        if sensor.role is not evidence.role:
+        if not _role_admitted(sensor.role, evidence.role):
             raise IntakeError(
                 f"{evidence.source_id!r} produces the {sensor.role.value!r} "
                 f"role and this reading claims {evidence.role.value!r}"
             )
         return evidence
+
+
+def _role_admitted(sensor_role: Role, evidence_role: Role) -> bool:
+    """Return whether a declared sensor may emit this evidence role.
+
+    A detection camera's primary role is detection. The perception contract
+    also lets a classifier on any imaging sensor emit `Material` under the
+    spectral role (`AC-DET-21`), so that pairing is admitted here rather than
+    forced into a second camera entry that does not exist on the line.
+    """
+    if sensor_role is evidence_role:
+        return True
+    return sensor_role is Role.DETECTION and evidence_role is Role.SPECTRAL
 
 
 def isinstance_ground_truth(evidence: Evidence) -> bool:

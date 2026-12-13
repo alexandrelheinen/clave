@@ -451,7 +451,10 @@ def run(
         raise DebugRunError(str(error)) from error
     use_ground_truth = perception == GROUND_TRUTH
     detector = segmenter
-    if detector is None:
+    if detector is None and not use_ground_truth:
+        # YOLO-seg is required only when selection reads tracker beliefs
+        # (AC-DET-04). Ground-truth mode skips the checkpoint entirely
+        # (AC-GT-08).
         detection_cfg = debug.get("detection")
         if not isinstance(detection_cfg, dict):
             raise DebugRunError(
@@ -1360,27 +1363,28 @@ def run(
             tracker.belt_speed = feeding.speed
             task.belt_speed = feeding.speed
 
-            for eye_on in detecting:
-                rgb = detection_rgb[eye_on.source_id]
-                rgb.update_scene(data, camera=eye_on.source_id)
-                frame = np.asarray(rgb.render(), dtype=np.uint8)
-                eye_telem = DetectionTelemetry(
-                    source_id=eye_on.source_id,
-                    observed_at_nanos=now,
-                    camera=eye_on.position,
-                    optics=eye_on.optics,
-                    render=render,
-                    surface_height=surface + 0.05,
-                    belt_surface=surface,
-                )
-                readings = detect(frame, eye_telem, detector)
-                last_detection_masks[eye_on.source_id] = tuple(
-                    reading.payload.mask
-                    for reading in readings
-                    if isinstance(reading.payload, Detection)
-                )
-                for reading in readings:
-                    tracker.observe(reading, at_nanos=now)
+            if detector is not None:
+                for eye_on in detecting:
+                    rgb = detection_rgb[eye_on.source_id]
+                    rgb.update_scene(data, camera=eye_on.source_id)
+                    frame = np.asarray(rgb.render(), dtype=np.uint8)
+                    eye_telem = DetectionTelemetry(
+                        source_id=eye_on.source_id,
+                        observed_at_nanos=now,
+                        camera=eye_on.position,
+                        optics=eye_on.optics,
+                        render=render,
+                        surface_height=surface + 0.05,
+                        belt_surface=surface,
+                    )
+                    readings = detect(frame, eye_telem, detector)
+                    last_detection_masks[eye_on.source_id] = tuple(
+                        reading.payload.mask
+                        for reading in readings
+                        if isinstance(reading.payload, Detection)
+                    )
+                    for reading in readings:
+                        tracker.observe(reading, at_nanos=now)
             for item in conveyor.active:
                 body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, item.name)
                 address = model.jnt_qposadr[model.body_jntadr[body]]

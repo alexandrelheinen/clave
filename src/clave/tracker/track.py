@@ -29,7 +29,15 @@ from numpy.typing import NDArray
 
 from clave.tracker.association import Associator, Cue, TrackSummary
 from clave.tracker.belt_frame import Footprint, elapsed_seconds, propagate
-from clave.tracker.evidence import Code, Detection, Evidence, GroundTruth, Height, Role
+from clave.tracker.evidence import (
+    Code,
+    Detection,
+    Evidence,
+    GroundTruth,
+    Height,
+    Material,
+    Role,
+)
 from clave.tracker.fusion import FusionSettings, Posterior, Resolver, fold, mass_band
 from clave.tracker.intake import Intake
 from clave.tracker.motion import Estimate
@@ -229,6 +237,7 @@ class Tracker:
     _tracks: dict[int, Track] = field(default_factory=dict)
     _next_id: int = 1
     _retired: int = 0
+    _last_detection_by_source: dict[str, int] = field(default_factory=dict)
 
     def observe(self, evidence: Evidence, at_nanos: int) -> None:
         """Fold one reading into whichever track it belongs to.
@@ -252,9 +261,19 @@ class Tracker:
         track = (
             self._tracks.get(placed.track_id) if placed.track_id is not None else None
         )
+        if track is None and isinstance(admitted.payload, Material):
+            # Classifier scores have no footprint. They join the track the same
+            # imaging source just detected in this pass (AC-DET-21), rather than
+            # opening an orphan belief with an unmeasured box.
+            prior = self._last_detection_by_source.get(admitted.source_id)
+            track = self._tracks.get(prior) if prior is not None else None
+            if track is None:
+                return
         if track is None:
             track = self._open(cue, at_nanos)
         self._fold(track, admitted, at_nanos)
+        if isinstance(admitted.payload, Detection):
+            self._last_detection_by_source[admitted.source_id] = track.track_id
 
     @property
     def retired(self) -> int:
@@ -393,7 +412,13 @@ class Tracker:
         elif isinstance(payload, GroundTruth):
             track.label = payload.object_id
             track.simulated |= {"material"}
-            if np.allclose(
+            # A ground-truth-only track has never been detected. Keep its pose
+            # and observation clock aligned with each label so it is not
+            # retired after one capture interval while the object is still on
+            # the belt (AC-TRACK-45). Once detection has contributed, the
+            # filter owns the pose and the unobserved clock, unless the
+            # footprint is still the unmeasured sentinel.
+            if Role.DETECTION not in track.evidence or np.allclose(
                 track.footprint.center,
                 self._unmeasured().center,
                 rtol=0.0,
