@@ -7,17 +7,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("torch")
-
 from clave.runtime.inference import (
-    CheckpointPredictor,
     InferenceError,
+    ScriptedPredictor,
     match_waste_object,
 )
-from clave.runtime.loop import RuntimeSettings
+from clave.runtime.loop import RuntimeSettings, _offer_waste_objects
 from clave.tracker.belt_frame import Footprint
 from clave.tracker.evidence import Role
-from clave.tracker.learned_association import AssociationScorer, save_associator
 from clave.tracker.track import WasteObject
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,19 +26,6 @@ def test_runtime_settings_name_a_tracking_checkpoint() -> None:
     assert settings.tracking == "association-mlp"
     assert settings.perception
     assert settings.policy
-
-
-def test_missing_tracking_checkpoint_fails_closed(tmp_path: Path) -> None:
-    """AC-TRACK-44: naming a tracking candidate without weights fails closed."""
-    with pytest.raises(InferenceError, match="absent|does not exist|tracking"):
-        CheckpointPredictor(
-            checkpoints=tmp_path,
-            perception="resnet50-baseline",
-            policy="behavior-cloning-baseline",
-            presence_floor=0.3,
-            association_radius=0.12,
-            tracking="association-mlp",
-        )
 
 
 def test_match_waste_object_uses_footprint_gate() -> None:
@@ -73,13 +57,74 @@ def test_match_waste_object_uses_footprint_gate() -> None:
     assert miss is None
 
 
+def test_offer_waste_objects_ignores_scripted_predictor() -> None:
+    """Scripted predictors have no set_waste_objects; the helper returns."""
+    _offer_waste_objects(
+        ROOT,
+        ScriptedPredictor(),
+        (),
+        0.0,
+        0.08,
+        0.25,
+        1.0,
+    )
+
+
+def test_offer_waste_objects_settles_tracks_for_a_stub_predictor() -> None:
+    """AC-TRACK-41: settled WasteObjects are handed to the predictor."""
+    from clave.data.examples import ObjectLabel
+    from clave.tracker.association import SimulatorIdentity
+
+    class _StubPredictor:
+        def __init__(self) -> None:
+            self.associator = SimulatorIdentity()
+            self.waste: tuple[WasteObject, ...] | None = None
+
+        def set_waste_objects(self, objects: tuple[WasteObject, ...]) -> None:
+            self.waste = objects
+
+    predictor = _StubPredictor()
+    labels = (
+        ObjectLabel(
+            object_id=3,
+            material_class="M-06",
+            channel="CH-FERROUS",
+            position=np.asarray((-0.5, 0.0, 0.93), dtype=np.float64),
+            in_reachable_window=True,
+        ),
+    )
+    _offer_waste_objects(ROOT, predictor, labels, 1.0, 0.08, 0.25, 1.0)
+    assert predictor.waste is not None
+    assert len(predictor.waste) == 1
+    assert predictor.waste[0].track_id == 1
+
+
+def test_missing_tracking_checkpoint_fails_closed(tmp_path: Path) -> None:
+    """AC-TRACK-44: naming a tracking candidate without weights fails closed."""
+    pytest.importorskip("torch")
+    from clave.runtime.inference import CheckpointPredictor
+
+    with pytest.raises(InferenceError, match="absent|does not exist|tracking"):
+        CheckpointPredictor(
+            checkpoints=tmp_path,
+            perception="resnet50-baseline",
+            policy="behavior-cloning-baseline",
+            presence_floor=0.3,
+            association_radius=0.12,
+            tracking="association-mlp",
+        )
+
+
 def test_checkpoint_predictor_skips_associate_when_tracking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC-TRACK-41: with tracking configured, associate() is not called."""
+    pytest.importorskip("torch")
+    from clave.runtime.inference import CheckpointPredictor
+    from clave.tracker.learned_association import AssociationScorer, save_associator
+
     save_associator(AssociationScorer().eval(), tmp_path / "association-mlp.best.pt")
 
-    # Minimal perception/policy stubs so CheckpointPredictor can construct.
     class _Stub:
         def eval(self) -> _Stub:
             return self
@@ -138,7 +183,6 @@ def test_checkpoint_predictor_skips_associate_when_tracking(
     )
     predictor.set_waste_objects((waste,))
 
-    # Force the act path off and return a pick on the waste object.
     def _act(image: object, state: object) -> object:
         import torch
 
