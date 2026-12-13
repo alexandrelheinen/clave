@@ -232,7 +232,7 @@ class GroundTruth:
 
     Attributes:
         object_id: The simulator's own identity. It is a label and never an
-            input to association, which `AC-TRACK-33` holds the learned tracker
+            input to association, which `AC-TRACK-49` holds the learned tracker
             to.
         material_class: Taxonomy identifier of the form `M-NN`.
         position: Where the object is, in belt frame meters.

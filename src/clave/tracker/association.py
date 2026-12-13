@@ -26,7 +26,7 @@ carry one, and the whole point of the shipped associator is that it uses it, so
 that `learned-tracker` has something to be measured against. The alternative,
 matching ground truth geometrically too, would mean this spec had already taken
 identity away from the simulator and left the next one with no baseline.
-`AC-TRACK-33` holds the learned model to building its input without this field.
+`AC-TRACK-49` holds the learned model to building its input without this field.
 """
 
 from __future__ import annotations
