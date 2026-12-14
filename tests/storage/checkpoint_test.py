@@ -16,11 +16,11 @@ from clave.storage.config import R2Config, StorageConfigError
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / "configs" / "checkpoints" / "association-mlp.yml"
-PUBLISHED_SHA = "508e5b9e5c0c3097ff4d54751a34078139177d74f03968ebdb1c8ef8cd815755"
+PUBLISHED_SHA = "3bd751ce5b60fc2155077521a0e08e7a122de48ad3ddc35e0dbadfbbb9b9527b"
 PUBLISHED_KEY = (
     "checkpoints/association-mlp/"
     "a1f804d0eb991a10c0f7c12fae00c582d8d6dbdd6053f53c84fd9116017d67a6_"
-    "b86c72075e3e5327d7b20e927777c77e57466e5f1a8a03a48c5195b583f9a944/"
+    "3f1cfa270cdebf264e14ad15e2adf76cd99262288361a872e702e1ab7e1a3458/"
     "association-mlp.pt"
 )
 

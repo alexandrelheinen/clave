@@ -1,0 +1,14 @@
+# Pinned yolo8n-seg checkpoint.
+#
+# The bytes are not in git. `clave train --config
+# configs/training/yolo8n_seg.yml --sync` publishes
+# `runs/yolo8n-seg.pt` and `runs/yolo8n-seg.run.json` to the
+# existing R2 bucket (`AC-DATA-05`). The launch reads this pin, and when
+# the local file is absent it downloads `key` and checks `sha256` before
+# use (`AC-DATA-11` through `AC-DATA-15`).
+
+checkpoint:
+  candidate: yolo8n-seg
+  key: checkpoints/yolo8n-seg/6b41c7fe482f4e9c5671ef7afaf57fc9176bf6686cf0728ba250ab1f3db3f671_e69a0ff9d72fef2ed705a3bd50c54698da80e17bd75e2affc163342293e8414d/yolo8n-seg.pt
+  sha256: 64a91d5989cb2a41c5684a588ee4564e4dbbe16668cacc352769847d2ed1e77a
+  path: runs/yolo8n-seg.pt

@@ -156,8 +156,8 @@ def ensure_checkpoint(
     return local
 
 
-def prepare_tracking_checkpoint(root: Path, pin_path: Path | None) -> Path | None:
-    """Ensure the pinned tracker checkpoint when a launch names one.
+def prepare_pinned_checkpoint(root: Path, pin_path: Path | None) -> Path | None:
+    """Ensure a pinned checkpoint when a launch names a pin file.
 
     Args:
         root: Repository root.
@@ -171,6 +171,36 @@ def prepare_tracking_checkpoint(root: Path, pin_path: Path | None) -> Path | Non
         return None
     resolved = pin_path if pin_path.is_absolute() else root / pin_path
     return ensure_checkpoint(root, PinnedCheckpoint.load(resolved))
+
+
+def prepare_tracking_checkpoint(root: Path, pin_path: Path | None) -> Path | None:
+    """Ensure the pinned tracker checkpoint when a launch names one.
+
+    Args:
+        root: Repository root.
+        pin_path: Pin file, relative to `root` unless absolute. None means
+            the launch has no pin and must use whatever is already local.
+
+    Returns:
+        The local checkpoint, or None when `pin_path` is None.
+    """
+    return prepare_pinned_checkpoint(root, pin_path)
+
+
+def prepare_detection_checkpoint(root: Path, pin_path: Path | None) -> Path | None:
+    """Ensure the pinned detection checkpoint when a launch names one.
+
+    Same verify-or-fetch rules as tracking (`AC-DATA-15`).
+
+    Args:
+        root: Repository root.
+        pin_path: Pin file, relative to `root` unless absolute. None means
+            the launch has no pin.
+
+    Returns:
+        The local checkpoint, or None when `pin_path` is None.
+    """
+    return prepare_pinned_checkpoint(root, pin_path)
 
 
 def _fetcher(

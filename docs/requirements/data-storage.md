@@ -203,6 +203,12 @@ not load the checkpoint.
 the pinned digest, the system shall fail naming the path and shall not load
 the file or replace it.
 
+`AC-DATA-15`: When a debug or SITL launch resolves learned detection under
+`yolo-seg` and the detection configuration names a pinned checkpoint file,
+the system shall resolve that pin through the same verify-or-fetch rules as
+`AC-DATA-11` through `AC-DATA-14` before loading YOLO-seg weights. A direct
+path override supplied by the caller remains a local file and is not fetched.
+
 A perception corpus adds `campaigns`, `dataset_files` and `corpus_evaluations`,
 and two columns on `datasets`. That index is specified in
 [corpus.md](corpus.md), which is the command that fills it. This document's
