@@ -271,6 +271,48 @@ def _progress(steps: int, enabled: bool) -> Any:
     return tqdm(range(steps), desc="Simulating", unit="step")
 
 
+def _resolve_detection_weights(
+    root: Path,
+    detection_cfg: dict[str, Any],
+    detection_checkpoint: Path | None,
+) -> Path:
+    """Resolve YOLO-seg weights from a caller override, a pin, or a local path.
+
+    A direct `detection_checkpoint` argument stays a local file. A configured
+    `checkpoint` ending in `.yml` / `.yaml` is a pin and goes through
+    verify-or-fetch (`AC-DATA-15`). Any other configured path is a local
+    weights file.
+
+    Args:
+        root: Repository root.
+        detection_cfg: The `detection` mapping from the debug configuration.
+        detection_checkpoint: Optional local override from the caller.
+
+    Returns:
+        Path to weights on disk.
+
+    Raises:
+        DebugRunError: If the configuration omits `checkpoint`, or a pin
+            does not resolve.
+        CheckpointError: If a pin fails verify-or-fetch.
+    """
+    from clave.storage.checkpoint import prepare_detection_checkpoint
+    from clave.world import config
+
+    if detection_checkpoint is not None:
+        path = detection_checkpoint
+        return path if path.is_absolute() else root / path
+
+    raw = Path(str(config.require(detection_cfg, "checkpoint", "detection")))
+    configured = raw if raw.is_absolute() else root / raw
+    if configured.suffix.lower() in {".yml", ".yaml"}:
+        resolved = prepare_detection_checkpoint(root, configured)
+        if resolved is None:
+            raise DebugRunError(f"detection checkpoint {configured} did not resolve")
+        return resolved
+    return configured
+
+
 def _resolve_associator(root: Path, debug: dict[str, Any]) -> Any:
     """Load a learned associator when the debug config names one.
 
@@ -507,25 +549,27 @@ def run(
                 "(issue #117); train with "
                 "`clave train --config configs/training/yolo8n_seg.yml`"
             )
-        weights_path = detection_checkpoint or Path(
-            str(config.require(detection_cfg, "checkpoint", "detection"))
-        )
-        weights = weights_path if weights_path.is_absolute() else root / weights_path
-        candidate_name = str(detection_cfg.get("candidate", weights.stem))
-        measured = float(
-            config.require(detection_cfg, "measured_forward_pass_seconds", "detection")
-        )
         try:
+            from clave.storage.checkpoint import CheckpointError
             from clave.validation.gates import GateConfig
             from clave.validation.perception_latency import (
                 PerceptionLatencyError,
                 require_perception_latency,
             )
 
+            weights = _resolve_detection_weights(
+                root, detection_cfg, detection_checkpoint
+            )
+            candidate_name = str(detection_cfg.get("candidate", weights.stem))
+            measured = float(
+                config.require(
+                    detection_cfg, "measured_forward_pass_seconds", "detection"
+                )
+            )
             gates = GateConfig.load(root / "configs" / "validation" / "gates.yml")
             require_perception_latency(candidate_name, measured, gates.thresholds)
             detector = load_segmenter(weights)
-        except (LearnedDetectionError, PerceptionLatencyError) as error:
+        except (LearnedDetectionError, PerceptionLatencyError, CheckpointError) as error:
             raise DebugRunError(str(error)) from error
 
     presentation = (

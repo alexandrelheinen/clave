@@ -264,6 +264,9 @@ class D1Client:
         self._add_column("datasets", "role", "TEXT")
         self._add_column("datasets", "campaign_id", "TEXT")
         self._add_column("models", "name", "TEXT")
+        self._add_column("dataset_files", "belt_speed", "REAL")
+        self._add_column("dataset_files", "spacing", "REAL")
+        self._add_column("dataset_files", "camera_ids", "TEXT")
 
     def _add_column(self, table: str, column: str, declaration: str) -> None:
         """Add a column, treating an existing column as success."""
@@ -276,7 +279,11 @@ class D1Client:
     def execute_batch(
         self, statements: list[tuple[str, list[Any] | None]]
     ) -> list[list[dict[str, Any]]]:
-        """Execute a batch of SQL statements against D1 in a single request.
+        """Execute SQL statements against D1, one query at a time.
+
+        The Cloudflare `/query` endpoint accepts a single statement object.
+        An array body returns HTTP 400, and `/batch` is not available on
+        every account, so a batch is a sequence of single executes.
 
         Args:
             statements: A list of tuples, each containing an SQL string and
@@ -290,55 +297,7 @@ class D1Client:
         """
         if not statements:
             return []
-
-        payload_list = []
-        for sql, params in statements:
-            payload_list.append({"sql": sql, "params": params or []})
-
-        payload = json.dumps(payload_list).encode("utf-8")
-        req = urllib.request.Request(self.endpoint, data=payload, method="POST")
-        req.add_header("Authorization", f"Bearer {self.config.api_token}")
-        req.add_header("Content-Type", "application/json")
-
-        try:
-            with urllib.request.urlopen(req) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as err:
-            err_body = err.read().decode("utf-8", errors="replace")
-            raise D1Error(f"D1 HTTP {err.code}: {err.reason} - {err_body}") from err
-        except urllib.error.URLError as err:
-            raise D1Error(f"connection error contacting D1: {err.reason}") from err
-
-        if not isinstance(data, list):
-            # If we sent a list, D1 might return a list of responses
-            # Or if it fails it might return a dict. Let's handle both.
-            if not data.get("success"):
-                errors = data.get("errors", [])
-                raise D1Error(f"D1 query error: {errors}")
-            # If it wrapped a single statement response, which it shouldn't for arrays
-            data_list = [data]
-        else:
-            data_list = data
-
-        results_out: list[list[dict[str, Any]]] = []
-        for i, stmt_result in enumerate(data_list):
-            if not stmt_result.get("success"):
-                errors = stmt_result.get("errors", [])
-                raise D1Error(f"D1 query error in statement {i}: {errors}")
-
-            result_blocks = stmt_result.get("result", [])
-            if not result_blocks:
-                results_out.append([])
-                continue
-            first = result_blocks[0]
-            if not first.get("success", False):
-                raise D1Error(
-                    f"D1 statement error in stmt {i}: {first.get('error', 'unknown')}"
-                )
-            rows: list[dict[str, Any]] = first.get("results", [])
-            results_out.append(rows)
-
-        return results_out
+        return [self.execute(sql, params) for sql, params in statements]
 
     def record_dataset(
         self,

@@ -5,7 +5,7 @@
 
 training:
   candidate: yolo8n-seg
-  dataset: datasets/synthetic
+  dataset: datasets/corpus/train
   checkpoints: runs
   epochs: 5
   batch_size: 1

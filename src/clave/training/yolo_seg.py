@@ -164,18 +164,22 @@ def train_from_examples(
     data_yaml = export_dataset(examples, scratch)
     model = YOLO("yolov8n-seg.yaml")
     model.model.nc = CLASS_COUNT
+    # Cap the batch and skip Ultralytics plot writers: both keep resident
+    # memory inside the development VM ceiling while still training.
+    example_count = len(tuple(examples))
     model.train(
         data=str(data_yaml),
         epochs=max(1, epochs),
         imgsz=640,
-        batch=min(8, max(1, len(tuple(examples)))),
+        batch=min(4, max(1, example_count)),
         seed=seed,
-        project=str(checkpoints / f".{CANDIDATE}-runs"),
+        project=str((checkpoints / f".{CANDIDATE}-runs").resolve()),
         name="train",
         exist_ok=True,
         verbose=False,
         workers=0,
         device="cpu",
+        plots=False,
     )
     best = Path(model.trainer.best) if model.trainer is not None else None
     if best is None or not best.is_file():

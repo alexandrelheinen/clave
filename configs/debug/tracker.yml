@@ -53,13 +53,14 @@ perception_source: ground-truth
 # physics. False feeds it from YOLO-seg tracker beliefs.
 ground_truth_tracker: true
 
-# Learned detection checkpoint (issue #117). Used when perception_source is
-# yolo-seg. Colour frames plus telemetry go through YOLO-seg; MuJoCo
-# segmentation is not a detection backend. Relative to the repository root.
-# Absent weights fail closed for yolo-seg only (AC-DET-04, AC-GT-08).
+# Learned detection pin (issue #117, AC-DATA-15). Used when perception_source
+# is yolo-seg. Colour frames plus telemetry go through YOLO-seg; MuJoCo
+# segmentation is not a detection backend. The pin verifies or fetches
+# `runs/yolo8n-seg.pt`. Absent weights fail closed for yolo-seg only
+# (AC-DET-04, AC-GT-08).
 detection:
   candidate: yolo8n-seg
-  checkpoint: runs/yolo8n-seg.pt
+  checkpoint: configs/checkpoints/yolo8n-seg.yml
   # Median forward-pass seconds from docs/measurements.md (AC-DET-15). Runtime
   # refuses the candidate when this exceeds max_perception_latency_p99_seconds
   # in configs/validation/gates.yml (AC-DET-18).
