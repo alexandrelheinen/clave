@@ -569,7 +569,11 @@ def run(
             gates = GateConfig.load(root / "configs" / "validation" / "gates.yml")
             require_perception_latency(candidate_name, measured, gates.thresholds)
             detector = load_segmenter(weights)
-        except (LearnedDetectionError, PerceptionLatencyError, CheckpointError) as error:
+        except (
+            LearnedDetectionError,
+            PerceptionLatencyError,
+            CheckpointError,
+        ) as error:
             raise DebugRunError(str(error)) from error
 
     presentation = (
