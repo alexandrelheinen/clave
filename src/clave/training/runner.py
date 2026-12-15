@@ -19,6 +19,7 @@ from typing import Any
 
 from clave.candidates.bench import _machine
 from clave.candidates.registry import REGISTRY
+from clave.errors import ClaveError
 from clave.experiment.run import environment
 from clave.experiment.seeding import seed_everything
 from clave.progress import Progress, examples_in, frame_total
@@ -96,6 +97,41 @@ class TrainingRun:
         """Write the run as JSON a later tool can read without this package."""
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(asdict(self), indent=2, sort_keys=True) + "\n")
+
+    @classmethod
+    def read(cls, path: Path) -> TrainingRun:
+        """Read a run record written by `write`.
+
+        Args:
+            path: The JSON file.
+
+        Returns:
+            The run.
+
+        Raises:
+            ClaveError: If the file is missing, not JSON, or missing a field.
+        """
+        raw = _run_mapping(path)
+        return cls(
+            candidate=_text(raw, "candidate", path),
+            seed=_whole(raw, "seed", path),
+            config_digest=_text(raw, "config_digest", path),
+            dataset_digest=_text(raw, "dataset_digest", path),
+            machine=_text(raw, "machine", path),
+            threads=_whole(raw, "threads", path),
+            environment=_string_map(raw, "environment", path),
+            input_side_pixels=_whole(raw, "input_side_pixels", path),
+            resident_limit_bytes=_whole(raw, "resident_limit_bytes", path),
+            sample_digest=_text(raw, "sample_digest", path),
+            best_score=_optional_number(raw, "best_score", path),
+            best_epoch=_optional_whole(raw, "best_epoch", path),
+            epochs_without_improvement=_whole(raw, "epochs_without_improvement", path),
+            selection_metric=_optional_text(raw, "selection_metric", path),
+            class_weights=_optional_numbers(raw, "class_weights", path),
+            epochs=_epoch_records(raw, path),
+            completed=_flag(raw, "completed", path),
+            unavailable_reason=_optional_text(raw, "unavailable_reason", path),
+        )
 
 
 def _candidate_for(name: str) -> Any:
@@ -490,6 +526,88 @@ def _train_association(
     return run
 
 
+def apply_ultralytics_results(
+    run: TrainingRun,
+    results_csv: Path,
+    input_side_pixels: int,
+) -> None:
+    """Replace epoch metrics on `run` from an Ultralytics results file.
+
+    Identity fields on `run` stay as they are. `completed` becomes true.
+
+    Args:
+        run: The record to update.
+        results_csv: Ultralytics `results.csv`.
+        input_side_pixels: The side Ultralytics trained at.
+
+    Raises:
+        YoloSegError: If the results file cannot be read.
+    """
+    from clave.training.yolo_seg import SELECTION_METRIC, read_ultralytics_results
+
+    parsed = read_ultralytics_results(results_csv)
+    run.epochs = [
+        EpochRecord(
+            index=item.index,
+            loss=item.loss,
+            seconds=item.seconds,
+            selection_score=item.selection_score,
+        )
+        for item in parsed
+    ]
+    best_score = parsed[0].selection_score
+    best_epoch = parsed[0].index
+    stale = 0
+    for item in parsed[1:]:
+        if item.selection_score > best_score:
+            best_score = item.selection_score
+            best_epoch = item.index
+            stale = 0
+        else:
+            stale += 1
+    run.best_score = best_score
+    run.best_epoch = best_epoch
+    run.epochs_without_improvement = stale
+    run.selection_metric = SELECTION_METRIC
+    run.input_side_pixels = input_side_pixels
+    run.completed = True
+    run.unavailable_reason = None
+
+
+def rebuild_yolo_run_record(results: Path, record_path: Path) -> TrainingRun:
+    """Rewrite an existing run record from Ultralytics output, without training.
+
+    Args:
+        results: Run directory, or its `results.csv`. `args.yaml` is read
+            from the same directory.
+        record_path: Existing `{candidate}.run.json`. Candidate, seed, and
+            digests are kept. Checkpoint bytes are not touched.
+
+    Returns:
+        The updated run, also written to `record_path`.
+
+    Raises:
+        YoloSegError: If the record, the results, or `imgsz` cannot be read.
+    """
+    from clave.training.yolo_seg import (
+        YoloSegError,
+        image_side_from_args,
+        ultralytics_artifacts,
+    )
+
+    if not record_path.is_file():
+        raise YoloSegError(f"run record {record_path} is missing")
+    csv_path, args_path = ultralytics_artifacts(results)
+    side = image_side_from_args(args_path)
+    try:
+        run = TrainingRun.read(record_path)
+    except ClaveError as error:
+        raise YoloSegError(str(error)) from error
+    apply_ultralytics_results(run, csv_path, side)
+    run.write(record_path)
+    return run
+
+
 def _train_yolo_seg(
     config: TrainingConfig,
     description: Any,
@@ -500,30 +618,32 @@ def _train_yolo_seg(
 
     Ultralytics owns the training loop. This path still draws the CLAVE frame
     sample, refuses a live simulator, and writes the CLAVE checkpoint envelope.
+    Epoch rows come from Ultralytics `results.csv` (AC-DET-22). A missing or
+    unreadable results file raises `YoloSegError` (AC-DET-23).
     """
-    from clave.training.yolo_seg import YoloSegError, train_from_examples
+    from clave.training.yolo_seg import (
+        INPUT_SIDE_PIXELS,
+        YoloSegError,
+        train_from_examples,
+        ultralytics_results_path,
+    )
 
     try:
         sample = _draw_sample(config, description, world, config.dataset, "train")
         sample.write(_sample_path(config))
         run.sample_digest = sample.digest
         examples = _examples_for_sample(config, description, sample)
-        began = time.perf_counter()
         train_from_examples(
             examples,
             epochs=config.epochs,
             checkpoints=config.checkpoints,
             seed=config.seed,
         )
-        run.epochs.append(
-            EpochRecord(
-                index=0,
-                loss=0.0,
-                seconds=time.perf_counter() - began,
-                selection_score=None,
-            )
+        apply_ultralytics_results(
+            run,
+            ultralytics_results_path(config.checkpoints),
+            INPUT_SIDE_PIXELS,
         )
-        run.completed = True
         run.write(run_record_path(config.checkpoints, config.candidate))
         return run
     except ImportError as error:
@@ -934,3 +1054,144 @@ def _validation_from(raw: object, config: TrainingConfig) -> FrameSample | None:
         checkpoint=True,
         samples_per_crossing=config.samples_per_crossing,
     )
+
+
+def _run_mapping(path: Path) -> dict[str, object]:
+    """Load a run record object, refusing anything that is not JSON."""
+    if not path.is_file():
+        raise ClaveError(f"run record {path} is missing")
+    try:
+        loaded: object = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise ClaveError(f"run record {path} is not JSON: {error}") from error
+    if not isinstance(loaded, dict):
+        raise ClaveError(f"run record {path} is not an object")
+    mapped: dict[str, object] = {}
+    for key, value in loaded.items():
+        if not isinstance(key, str):
+            raise ClaveError(f"run record {path} has a non-string key")
+        mapped[key] = value
+    return mapped
+
+
+def _require(raw: dict[str, object], key: str, path: Path) -> object:
+    """Return one field, naming it when the record omitted it."""
+    if key not in raw:
+        raise ClaveError(f"run record {path} is missing {key}")
+    return raw[key]
+
+
+def _text(raw: dict[str, object], key: str, path: Path) -> str:
+    """Read a string field."""
+    value = _require(raw, key, path)
+    if not isinstance(value, str):
+        raise ClaveError(f"run record {path} field {key} is {value!r}")
+    return value
+
+
+def _optional_text(raw: dict[str, object], key: str, path: Path) -> str | None:
+    """Read a string field that may be null."""
+    value = _require(raw, key, path)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ClaveError(f"run record {path} field {key} is {value!r}")
+    return value
+
+
+def _whole(raw: dict[str, object], key: str, path: Path) -> int:
+    """Read an integer field, refusing a bool."""
+    return _as_whole(_require(raw, key, path), path, key)
+
+
+def _optional_whole(raw: dict[str, object], key: str, path: Path) -> int | None:
+    """Read an integer field that may be null."""
+    value = _require(raw, key, path)
+    if value is None:
+        return None
+    return _as_whole(value, path, key)
+
+
+def _optional_number(raw: dict[str, object], key: str, path: Path) -> float | None:
+    """Read a real field that may be null."""
+    value = _require(raw, key, path)
+    if value is None:
+        return None
+    return _as_number(value, path, key)
+
+
+def _flag(raw: dict[str, object], key: str, path: Path) -> bool:
+    """Read a boolean field."""
+    value = _require(raw, key, path)
+    if not isinstance(value, bool):
+        raise ClaveError(f"run record {path} field {key} is {value!r}")
+    return value
+
+
+def _as_whole(value: object, path: Path, key: str) -> int:
+    """Read an integer, refusing a bool."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ClaveError(f"run record {path} field {key} is {value!r}")
+    return value
+
+
+def _as_number(value: object, path: Path, key: str) -> float:
+    """Read a real number, refusing a bool."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ClaveError(f"run record {path} field {key} is {value!r}")
+    return float(value)
+
+
+def _string_map(raw: dict[str, object], key: str, path: Path) -> dict[str, str]:
+    """Read a string-to-string mapping."""
+    value = _require(raw, key, path)
+    if not isinstance(value, dict):
+        raise ClaveError(f"run record {path} field {key} is not an object")
+    found: dict[str, str] = {}
+    for item_key, item in value.items():
+        if not isinstance(item_key, str) or not isinstance(item, str):
+            raise ClaveError(f"run record {path} field {key} has a non-string entry")
+        found[item_key] = item
+    return found
+
+
+def _optional_numbers(
+    raw: dict[str, object], key: str, path: Path
+) -> list[float] | None:
+    """Read a list of reals that may be null."""
+    value = _require(raw, key, path)
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ClaveError(f"run record {path} field {key} is not a list")
+    return [_as_number(item, path, key) for item in value]
+
+
+def _epoch_records(raw: dict[str, object], path: Path) -> list[EpochRecord]:
+    """Read the epoch list."""
+    value = _require(raw, "epochs", path)
+    if not isinstance(value, list):
+        raise ClaveError(f"run record {path} field epochs is not a list")
+    epochs: list[EpochRecord] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ClaveError(f"run record {path} has an epoch that is not an object")
+        row: dict[str, object] = {}
+        for item_key, cell in item.items():
+            if not isinstance(item_key, str):
+                raise ClaveError(
+                    f"run record {path} has an epoch with a non-string key"
+                )
+            row[item_key] = cell
+        score = row.get("selection_score")
+        epochs.append(
+            EpochRecord(
+                index=_as_whole(row.get("index"), path, "epochs.index"),
+                loss=_as_number(row.get("loss"), path, "epochs.loss"),
+                seconds=_as_number(row.get("seconds"), path, "epochs.seconds"),
+                selection_score=None
+                if score is None
+                else _as_number(score, path, "epochs.selection_score"),
+            )
+        )
+    return epochs

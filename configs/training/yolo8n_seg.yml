@@ -2,13 +2,25 @@
 #
 # Trains Ultralytics YOLOv8n-seg on corpus instance maps (no live simulator).
 # Issue #117: AC-DET-12.
+#
+# batch_size and learning_rate are stored on the configuration digest.
+# Ultralytics does not receive them (AC-DET-26): the train call caps its
+# own batch and leaves the optimizer on the Ultralytics default, which
+# does not read lr0. See docs/requirements/yolo-seg-record.md.
+#
+# Rebuild a finished run record without training again:
+#   clave yolo-run-record \
+#     --results runs/.yolo8n-seg-runs/train \
+#     --record runs/yolo8n-seg.run.json
 
 training:
   candidate: yolo8n-seg
   dataset: datasets/corpus/train
   checkpoints: runs
   epochs: 5
+  # Not passed to Ultralytics. See the note above.
   batch_size: 1
+  # Not passed to Ultralytics. See the note above.
   learning_rate: 0.0001
   seed: 0
   samples_per_crossing: 3
