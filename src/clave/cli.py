@@ -823,6 +823,31 @@ def _checkpoint_pull(
     return 0
 
 
+def _yolo_run_record(results: Path, record: Path) -> int:
+    """Rewrite one YOLO-seg run record from Ultralytics results.
+
+    Args:
+        results: Run directory or `results.csv`.
+        record: Existing run record to update in place.
+
+    Returns:
+        Zero when the record was written.
+    """
+    from clave.training.runner import rebuild_yolo_run_record
+
+    run = rebuild_yolo_run_record(results, record)
+    _log_output(f"  candidate     {run.candidate}")
+    _log_output(f"  epochs        {len(run.epochs)}")
+    _log_output(f"  image side    {run.input_side_pixels}")
+    if run.best_score is not None and run.selection_metric is not None:
+        _log_output(
+            f"  best          {run.selection_metric} {run.best_score:.4f} "
+            f"at epoch {run.best_epoch}"
+        )
+    _log_output(f"  wrote         {record}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(prog="clave", description=__doc__)
@@ -900,6 +925,25 @@ def _build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--candidate", type=str, default=None)
     tr.add_argument(
         "--sync", action="store_true", help="upload checkpoint and record run in D1"
+    )
+    yolo_record = sub.add_parser(
+        "yolo-run-record",
+        help=(
+            "rebuild a YOLO-seg run record from an Ultralytics results "
+            "directory without training"
+        ),
+    )
+    yolo_record.add_argument(
+        "--results",
+        type=Path,
+        required=True,
+        help="Ultralytics run directory, or its results.csv",
+    )
+    yolo_record.add_argument(
+        "--record",
+        type=Path,
+        required=True,
+        help="existing run record to rewrite in place",
     )
     scored = sub.add_parser(
         "validate",
@@ -1200,6 +1244,8 @@ def main(argv: list[str] | None = None) -> int:
             return _corpus(args.root, args.config)
         if args.command == "train":
             return _train(args.root, args.config, args.candidate, sync=args.sync)
+        if args.command == "yolo-run-record":
+            return _yolo_run_record(args.results, args.record)
         if args.command == "validate":
             return _validate_corpus(args.root, args)
         if args.command == "sim":

@@ -11,6 +11,7 @@ from clave.training.yolo_seg import (
     export_dataset,
     instance_masks,
     mean_mask_iou,
+    ultralytics_train_settings,
     yolo_seg_batches,
 )
 
@@ -68,6 +69,59 @@ def test_ac_det_13_mean_mask_iou_scores_overlap() -> None:
     other = np.zeros((10, 10), dtype=bool)
     other[7:9, 7:9] = True
     assert mean_mask_iou([other], [mask]) == 0.0
+
+
+def test_ac_det_25_export_drops_stale_pairs_and_keeps_other_files(
+    tmp_path: Path,
+) -> None:
+    """AC-DET-25: a new export removes owned jpg and txt files only."""
+    root = tmp_path / "yolo"
+    images = root / "images"
+    labels = root / "labels"
+    images.mkdir(parents=True)
+    labels.mkdir(parents=True)
+    (images / "000000.jpg").write_bytes(b"stale-image")
+    (images / "000001.jpg").write_bytes(b"stale-image")
+    (images / "keep.png").write_bytes(b"keep-png")
+    (labels / "000000.txt").write_text("stale label\n")
+    (labels / "000001.txt").write_text("9 0.1 0.1 0.2 0.2 0.3 0.3\n")
+    (labels / "notes.md").write_text("keep this label note\n")
+    (root / "data.yaml").write_text("stale: true\n")
+    (root / "README.txt").write_text("keep this note\n")
+    (root / "cache").mkdir()
+    (root / "cache" / "weights.bin").write_bytes(b"keep")
+
+    data_yaml = export_dataset((_example_with_map(),), root)
+
+    assert data_yaml.is_file()
+    assert "stale" not in data_yaml.read_text()
+    assert (images / "000000.jpg").is_file()
+    assert (images / "000000.jpg").read_bytes() != b"stale-image"
+    assert not (images / "000001.jpg").exists()
+    assert (images / "keep.png").read_bytes() == b"keep-png"
+    label = (labels / "000000.txt").read_text()
+    assert label.startswith("0 ")
+    assert not (labels / "000001.txt").exists()
+    assert (labels / "notes.md").read_text() == "keep this label note\n"
+    assert (root / "README.txt").read_text() == "keep this note\n"
+    assert (root / "cache" / "weights.bin").read_bytes() == b"keep"
+
+
+def test_ac_det_26_ultralytics_does_not_receive_batch_size_or_learning_rate() -> None:
+    """AC-DET-26: the Ultralytics call caps batch and omits the learning rate."""
+    settings = ultralytics_train_settings(epochs=5, example_count=10, seed=0)
+    assert settings["batch"] == 4
+    assert settings["imgsz"] == 640
+    assert settings["epochs"] == 5
+    assert "lr0" not in settings
+    assert "learning_rate" not in settings
+    assert "optimizer" not in settings
+    assert "batch_size" not in settings
+    small = ultralytics_train_settings(epochs=5, example_count=2, seed=0)
+    assert small["batch"] == 2
+    floor = ultralytics_train_settings(epochs=0, example_count=0, seed=1)
+    assert floor["epochs"] == 1
+    assert floor["batch"] == 1
 
 
 def test_ac_det_14_batches_expose_pixels_not_object_ids() -> None:

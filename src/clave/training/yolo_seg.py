@@ -1,16 +1,20 @@
 """Train and score YOLO-seg from corpus instance maps without a live simulator.
 
-Issue #117: AC-DET-12, AC-DET-13, AC-DET-14.
+Issue #117: AC-DET-12, AC-DET-13, AC-DET-14. The run record and the export
+directory are AC-DET-22 through AC-DET-26.
 """
 
 from __future__ import annotations
 
+import csv
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 from numpy.typing import NDArray
 
 from clave.data.examples import Example
@@ -21,9 +25,207 @@ from clave.training.adapters import CLASS_INDEX
 CANDIDATE = "yolo8n-seg"
 """Registry name for the Ultralytics YOLOv8n-seg candidate."""
 
+INPUT_SIDE_PIXELS = 640
+"""Square side passed to Ultralytics as `imgsz`."""
+
+ULTRALYTICS_BATCH_CAP = 4
+"""Largest batch this path gives Ultralytics. Not `training.batch_size`."""
+
+SELECTION_METRIC = "mask_map50_95"
+"""Run-record name for `metrics/mAP50-95(M)`."""
+
+_LOSS_COLUMNS = (
+    "train/box_loss",
+    "train/seg_loss",
+    "train/cls_loss",
+    "train/dfl_loss",
+)
+_SELECTION_COLUMN = "metrics/mAP50-95(M)"
+_EPOCH_COLUMN = "epoch"
+_TIME_COLUMN = "time"
+_REQUIRED_COLUMNS = (_EPOCH_COLUMN, *_LOSS_COLUMNS, _SELECTION_COLUMN)
+
 
 class YoloSegError(ClaveError):
     """YOLO-seg training or scoring cannot proceed."""
+
+
+@dataclass(frozen=True)
+class UltralyticsEpoch:
+    """One Ultralytics results row, with the epoch index starting at zero."""
+
+    index: int
+    loss: float
+    seconds: float
+    selection_score: float
+
+
+def ultralytics_results_path(checkpoints: Path) -> Path:
+    """Return the `results.csv` path for the run this package starts.
+
+    Args:
+        checkpoints: Directory passed to training as the checkpoint root.
+
+    Returns:
+        `checkpoints/.yolo8n-seg-runs/train/results.csv`.
+    """
+    return checkpoints / f".{CANDIDATE}-runs" / "train" / "results.csv"
+
+
+def ultralytics_artifacts(results: Path) -> tuple[Path, Path]:
+    """Return `results.csv` and `args.yaml` for a file or a run directory.
+
+    Args:
+        results: Either `results.csv`, or the directory that contains it.
+
+    Returns:
+        The csv path and the args path. Neither file is required to exist yet.
+    """
+    if results.is_dir():
+        return results / "results.csv", results / "args.yaml"
+    return results, results.with_name("args.yaml")
+
+
+def read_ultralytics_results(path: Path) -> tuple[UltralyticsEpoch, ...]:
+    """Read one epoch per data row from an Ultralytics `results.csv`.
+
+    Args:
+        path: The results file Ultralytics wrote.
+
+    Returns:
+        Epochs in file order. The index is the Ultralytics epoch minus one.
+        Loss is the sum of the box, segmentation, classification, and
+        distribution-focal training losses. `seconds` is the gap in the
+        cumulative `time` column, or 0 when that column is absent.
+
+    Raises:
+        YoloSegError: If the file is missing, empty, or a required cell
+            cannot be read.
+    """
+    if not path.is_file():
+        raise YoloSegError(f"Ultralytics results {path} are missing")
+    try:
+        text = path.read_text()
+    except OSError as error:
+        raise YoloSegError(
+            f"Ultralytics results {path} cannot be read: {error}"
+        ) from error
+    if not text.strip():
+        raise YoloSegError(f"Ultralytics results {path} are empty")
+    reader = csv.DictReader(text.splitlines())
+    fieldnames = reader.fieldnames
+    if not fieldnames:
+        raise YoloSegError(f"Ultralytics results {path} are empty")
+    canonical = {name.strip(): name for name in fieldnames if name and name.strip()}
+    missing = [column for column in _REQUIRED_COLUMNS if column not in canonical]
+    if missing:
+        listed = ", ".join(missing)
+        raise YoloSegError(f"Ultralytics results {path} are missing {listed}")
+    found: list[UltralyticsEpoch] = []
+    previous_time = 0.0
+    has_time = _TIME_COLUMN in canonical
+    for row in reader:
+        if _blank_row(row):
+            continue
+        row_number = len(found) + 1
+        index = _epoch_index(_cell(row, canonical, _EPOCH_COLUMN), path, row_number)
+        if index != len(found):
+            raise YoloSegError(
+                f"Ultralytics results {path} row {row_number} epoch is "
+                f"{index + 1}, expected {len(found) + 1}"
+            )
+        loss = sum(
+            _number(_cell(row, canonical, column), path, row_number, column)
+            for column in _LOSS_COLUMNS
+        )
+        if has_time:
+            current = _number(
+                _cell(row, canonical, _TIME_COLUMN), path, row_number, _TIME_COLUMN
+            )
+            if current < previous_time:
+                raise YoloSegError(
+                    f"Ultralytics results {path} row {row_number} time went backwards"
+                )
+            seconds = current - previous_time
+            previous_time = current
+        else:
+            seconds = 0.0
+        score = _number(
+            _cell(row, canonical, _SELECTION_COLUMN),
+            path,
+            row_number,
+            _SELECTION_COLUMN,
+        )
+        found.append(
+            UltralyticsEpoch(
+                index=index,
+                loss=loss,
+                seconds=seconds,
+                selection_score=score,
+            )
+        )
+    if not found:
+        raise YoloSegError(f"Ultralytics results {path} are empty")
+    return tuple(found)
+
+
+def image_side_from_args(path: Path) -> int:
+    """Read the square image side Ultralytics stored in `args.yaml`.
+
+    Args:
+        path: The `args.yaml` beside `results.csv`.
+
+    Returns:
+        `imgsz` as one positive integer. A list of equal sides returns that side.
+
+    Raises:
+        YoloSegError: If the file or `imgsz` cannot be read.
+    """
+    if not path.is_file():
+        raise YoloSegError(
+            f"{path} is missing, so the trained image side cannot be read"
+        )
+    try:
+        loaded = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as error:
+        raise YoloSegError(f"{path} is not readable YAML: {error}") from error
+    if not isinstance(loaded, dict) or "imgsz" not in loaded:
+        raise YoloSegError(f"{path} has no imgsz")
+    return _image_side(loaded["imgsz"], path)
+
+
+def ultralytics_train_settings(
+    *,
+    epochs: int,
+    example_count: int,
+    seed: int,
+) -> dict[str, int | bool | str]:
+    """Return the arguments this path passes to Ultralytics `model.train`.
+
+    `training.batch_size` and `training.learning_rate` are not included.
+    The batch is capped so the development machine stays inside its resident
+    budget. The optimizer is omitted, so Ultralytics keeps `optimizer=auto`
+    and does not read `lr0` (AC-DET-26).
+
+    Args:
+        epochs: Epochs requested by the training file. Zero becomes one.
+        example_count: Examples handed to the exporter.
+        seed: Training seed.
+
+    Returns:
+        Keyword arguments, without `data`, `project`, or `name`.
+    """
+    return {
+        "epochs": max(1, epochs),
+        "imgsz": INPUT_SIDE_PIXELS,
+        "batch": min(ULTRALYTICS_BATCH_CAP, max(1, example_count)),
+        "seed": seed,
+        "exist_ok": True,
+        "verbose": False,
+        "workers": 0,
+        "device": "cpu",
+        "plots": False,
+    }
 
 
 def instance_masks(
@@ -60,6 +262,10 @@ def instance_masks(
 def export_dataset(examples: Sequence[Example], root: Path) -> Path:
     """Write a YOLO-seg dataset from corpus examples.
 
+    Files this exporter owns are removed first: `images/*.jpg`,
+    `labels/*.txt`, and `data.yaml`. Every other file under `root` stays
+    (AC-DET-25).
+
     Args:
         examples: Frames with instance maps. Examples without masks are skipped.
         root: Directory that receives `images/`, `labels/`, and `data.yaml`.
@@ -68,8 +274,10 @@ def export_dataset(examples: Sequence[Example], root: Path) -> Path:
         The path to `data.yaml`.
 
     Raises:
-        YoloSegError: If no example carried a usable instance map.
+        YoloSegError: If no example carried a usable instance map, or if
+            `images/` or `labels/` is not a real directory.
     """
+    _clear_owned_export(root)
     images = root / "images"
     labels = root / "labels"
     images.mkdir(parents=True, exist_ok=True)
@@ -164,22 +372,16 @@ def train_from_examples(
     data_yaml = export_dataset(examples, scratch)
     model = YOLO("yolov8n-seg.yaml")
     model.model.nc = CLASS_COUNT
-    # Cap the batch and skip Ultralytics plot writers: both keep resident
-    # memory inside the development VM ceiling while still training.
     example_count = len(tuple(examples))
     model.train(
         data=str(data_yaml),
-        epochs=max(1, epochs),
-        imgsz=640,
-        batch=min(4, max(1, example_count)),
-        seed=seed,
         project=str((checkpoints / f".{CANDIDATE}-runs").resolve()),
         name="train",
-        exist_ok=True,
-        verbose=False,
-        workers=0,
-        device="cpu",
-        plots=False,
+        **ultralytics_train_settings(
+            epochs=epochs,
+            example_count=example_count,
+            seed=seed,
+        ),
     )
     best = Path(model.trainer.best) if model.trainer is not None else None
     if best is None or not best.is_file():
@@ -213,7 +415,7 @@ def write_clave_checkpoint(weights: Path, checkpoints: Path) -> Path:
     shutil.copy2(weights, checkpoints / f"{CANDIDATE}.best.pt")
     meta = {
         "candidate": CANDIDATE,
-        "input_side_pixels": 640,
+        "input_side_pixels": INPUT_SIDE_PIXELS,
     }
     (checkpoints / f"{CANDIDATE}.meta.json").write_text(json.dumps(meta, indent=2))
     return destination
@@ -301,6 +503,85 @@ def score_masks(
     if not overlaps:
         return 0.0, 0
     return float(np.mean(overlaps)), len(overlaps)
+
+
+def _clear_owned_export(root: Path) -> None:
+    """Delete jpg, txt, and data.yaml files this exporter writes."""
+    _unlink_matching(root / "images", "*.jpg")
+    _unlink_matching(root / "labels", "*.txt")
+    data_yaml = root / "data.yaml"
+    if data_yaml.is_symlink() or data_yaml.is_file():
+        data_yaml.unlink()
+
+
+def _unlink_matching(directory: Path, pattern: str) -> None:
+    """Unlink files matching `pattern` inside a real directory."""
+    if not directory.exists():
+        return
+    if directory.is_symlink() or not directory.is_dir():
+        raise YoloSegError(
+            f"{directory} must be a real directory before export can clear it"
+        )
+    for path in directory.glob(pattern):
+        if path.is_dir() and not path.is_symlink():
+            raise YoloSegError(
+                f"{path} is a directory, and export only clears files it writes"
+            )
+        path.unlink()
+
+
+def _blank_row(row: Mapping[str, str | None]) -> bool:
+    """Whether a CSV row has no cells."""
+    return all(value is None or value.strip() == "" for value in row.values())
+
+
+def _cell(
+    row: Mapping[str, str | None], canonical: Mapping[str, str], column: str
+) -> str:
+    """Return one stripped cell, or an empty string when it is absent."""
+    value = row.get(canonical[column])
+    if value is None:
+        return ""
+    return value.strip()
+
+
+def _number(text: str, path: Path, row_number: int, column: str) -> float:
+    """Parse one results cell as a float."""
+    if text == "":
+        raise YoloSegError(
+            f"Ultralytics results {path} row {row_number} column {column} is empty"
+        )
+    try:
+        return float(text)
+    except ValueError as error:
+        raise YoloSegError(
+            f"Ultralytics results {path} row {row_number} column {column} "
+            "is not a number"
+        ) from error
+
+
+def _epoch_index(text: str, path: Path, row_number: int) -> int:
+    """Convert a 1-based Ultralytics epoch cell to a 0-based index."""
+    number = _number(text, path, row_number, _EPOCH_COLUMN)
+    if not number.is_integer() or number < 1:
+        raise YoloSegError(
+            f"Ultralytics results {path} row {row_number} epoch is {text!r}"
+        )
+    return int(number) - 1
+
+
+def _image_side(value: object, path: Path) -> int:
+    """Read `imgsz` as one positive integer."""
+    if isinstance(value, list):
+        if not value:
+            raise YoloSegError(f"{path} imgsz is empty")
+        sides = [_image_side(item, path) for item in value]
+        if any(side != sides[0] for side in sides):
+            raise YoloSegError(f"{path} imgsz is {value!r}")
+        return sides[0]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise YoloSegError(f"{path} imgsz is {value!r}")
+    return value
 
 
 def _instance_map(example: Example) -> NDArray[np.uint16] | None:
