@@ -19,14 +19,17 @@ cd /home/alexandre/Workspace/clave
 The example files for this guide live in this folder:
 `examples/corpus-run/classification.yml` and `detection.yml`.
 
-This campaign's corpus is already on disk and in the bucket. Do not record it
+This campaign's corpus is on disk and in the bucket. Do not record it
 again unless you want a new campaign.
 
-| Half | Digest |
+| Record | Digest |
 |---|---|
-| train | `074b351dc5d3f4eb5d222bae66dc7abe2f0f44f0c4003284cde43d6d2893138e` |
-| validation | `35b66b84e9e04839947219022eb5010e772e2576553d0fd2b527fbd889762f47` |
-| campaign | `f5afd3e95a153eff018598a5aaf3be5b519c7449627944e7130cee7f497e5f5b` |
+| train | `e69a0ff9d72fef2ed705a3bd50c54698da80e17bd75e2affc163342293e8414d` |
+| validation | `8a5fa237d76222a432a9bf9e468fb3757aa7f0306cdcff20791e55fe02685895` |
+| campaign | `c6e1c20479c7ab7d10da77e816e43fceb6149962e00ac9f6e87a092b82c32151` |
+| world configuration | `ae0c7130e809b398a5df98171483cc452382971f4cadbe23c7874900c5e47c26` |
+
+The training half holds 10800 examples and the validation half holds 2700.
 
 After ResNet, one model is left to train: Faster R-CNN. Validating the two is
 not training.
@@ -37,8 +40,8 @@ not training.
 test -f datasets/corpus/train/dataset.json && test -f datasets/corpus/validation/dataset.json && echo corpus present
 ```
 
-There are 72 archives in `datasets/corpus/train` and 18 in
-`datasets/corpus/validation`.
+There are 10800 examples in `datasets/corpus/train` (72 archives) and 2700
+examples in `datasets/corpus/validation` (18 archives).
 
 ```bash
 mkdir -p runs/debug/corpus/checkpoints
