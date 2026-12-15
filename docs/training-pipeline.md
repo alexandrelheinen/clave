@@ -97,36 +97,32 @@ The digest, the split, and the score still name the run that produced them.
 A loss curve from the development machine shows that the loop finishes. It
 is weak evidence about the best model this corpus can support.
 
-## The published half covers four classes
+## The published campaign
 
 The training half
-`074b351dc5d3f4eb5d222bae66dc7abe2f0f44f0c4003284cde43d6d2893138e`
-holds 10800 frames and these label occurrences:
+`e69a0ff9d72fef2ed705a3bd50c54698da80e17bd75e2affc163342293e8414d`
+holds 10800 examples. The validation half
+`8a5fa237d76222a432a9bf9e468fb3757aa7f0306cdcff20791e55fe02685895`
+holds 2700 examples. The campaign id is
+`c6e1c20479c7ab7d10da77e816e43fceb6149962e00ac9f6e87a092b82c32151`.
+The world configuration digest is
+`ae0c7130e809b398a5df98171483cc452382971f4cadbe23c7874900c5e47c26`.
+Those bytes are the corpus in the bucket. Recording again produces a new
+campaign.
 
-| Class | Occurrences |
-| --- | ---: |
-| M-02 | 20784 |
-| M-09 | 12072 |
-| M-06 | 6962 |
-| M-04 | 3561 |
+The head is still sized to eleven classes, which is what the runtime
+expects. A score on a half speaks for the classes that appear in that half.
+A class under the minimum support of 30 records in
+[validation-protocol.md](validation-protocol.md) stays unmeasured. The named
+confusions each need more than one member of the group, and a group with a
+single member has no pair to score. A later campaign is a new digest. The training code does not invent those
+labels, and this page does not ask for the current corpus to be recorded
+again in order to shrink it.
 
-M-01, M-03, M-05, M-07, M-08, M-10, and M-11 occur zero times. The head is
-still sized to eleven classes, which is what the runtime expects. A score on
-this half can speak for the four classes that appear. The other seven are
-unmeasured, which is the rule
-[validation-protocol.md](validation-protocol.md) already states, and the
-minimum support there is 30 records. The three named confusions each need
-more than one member of the group. This half has M-04 without M-01 and M-03,
-M-06 without M-05, and M-09 without M-08, so those gates have no pair to
-score.
-
-M-02 is about half of the labels that do exist. An unweighted average over
-frames will look healthy while the rare class is ignored.
+When one class dominates the labels, an unweighted average over frames
+looks healthy while a rare class is ignored.
 [requirements/class-balance.md](requirements/class-balance.md) gives a rare
-class a larger positive weight on the classifier. A later campaign
-that places the missing classes is a new digest. The training code does not
-invent those labels, and this page does not ask for the current corpus to be
-recorded again in order to shrink it.
+class a larger positive weight on the classifier.
 
 `dataset.json` lists `camera_ids` as empty on every archive. The archive
 itself stores both names, `gate_wide` and `pick_wide`, and `frames` has shape
@@ -140,8 +136,8 @@ fact in the catalog.
 
 Before a run is compared with another, the score prints the class counts and
 marks every class under the minimum support as unmeasured. Overall agreement
-is reported beside that list, so a four-class corpus cannot read as an
-eleven-class result. The decision to record a campaign that contains the
+is reported beside that list, so a corpus that omits classes cannot read
+as an eleven-class result. The decision to record a campaign that contains the
 missing classes is a data decision, taken when a full taxonomy score is
 required. It produces a new digest. This half stays as published.
 
