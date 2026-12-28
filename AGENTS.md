@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file provides guidance to AI coding agents (Antigravity, Gemini, Claude, Cursor, and other agents) when working with code in this repository.
+This file provides guidance to AI coding agents (Codex, Grok Build, and other agents) when working with code in this repository.
 
 CLAVE learns and executes a perception-action policy for waste sorting on a
 conveyor belt. A neural architecture fuses visual perception, object
@@ -19,6 +19,8 @@ classifiers alone. Read it before designing anything.
 @.guidelines/languages/rs.md
 @.guidelines/languages/py.md
 @.guidelines/languages/sh.md
+@.guidelines/domains/simulation.md
+@.guidelines/skills/AGENTS.md
 
 ## Read when the task touches them
 
